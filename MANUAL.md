@@ -248,9 +248,41 @@ Desde la barra **Gestión de Orden** (botón **📄 Formatos asociados**), SEAOT
 
 | Formato | Estado | Comportamiento al abrir desde la OT |
 |---|---|---|
-| Solicitud de Equipos (`registro-equipos.html`) | Activo | Precarga N° de OT, **Solicitante** (= personal asignado de la OT), **Fecha de Salida** (= fecha del servicio de la OT), **Área/Departamento** (según la norma: `-STPS` → Ambiente Laboral; `SEMARNAT`/NOM-081 → Fuentes Fijas), fija el motivo en «Trabajo de Campo» y **preselecciona los equipos según las NOM del servicio** (acompañantes por la lógica de grupos). Cada fila nace con Estado «Bueno» y sus checkboxes de componentes marcados como conformes. Exporta a PDF con el botón existente. |
+| Solicitud de Equipos (`registro-equipos.html`) | Activo | Precarga N° de OT, **Solicitante** (= personal asignado de la OT), **Fecha de Salida** (= fecha del servicio de la OT), **Área/Departamento** (según la norma: `-STPS` → Ambiente Laboral; `SEMARNAT`/NOM-081 → Fuentes Fijas), fija el motivo en «Trabajo de Campo» y **preselecciona los equipos según las NOM del servicio** (acompañantes por la lógica de grupos; ver tabla abajo). Cada fila nace con Estado «Bueno» y con el **perfil del equipo**: se marcan solo los componentes que ese equipo tiene; los que no tiene salen atenuados, tachados, deshabilitados y con «N/A» (también en «Estado al regresar»), para que una casilla vacía no se lea como falla. Accesorios/Documentación y las baterías (en Observaciones de «Estado al salir») se precargan. El perfil se aplica igual al elegir el equipo a mano; una fila sin equipo conserva las 6 casillas marcadas. Exporta a PDF con el botón existente. |
 | Supervisión de Gabinete (`supervision-gabinete.html`) | Activo | Hereda el N° de OT y la razón social; Fecha y Folio los completa el revisor. Descarga en PDF con «Imprimir». |
 | Encuesta de Satisfacción | Pendiente | Diferida a una segunda iteración cuando exista el formato. |
+
+**Equipos que precarga cada NOM** (`NOM_EQUIPOS` + `GRUPOS_EQUIPOS` en `registro-equipos.html`)
+
+| NOM | Equipos |
+|---|---|
+| NOM-011 | Sonómetro EA-SO11-01, calibrador acústico EA-CA11-02, dosímetro EA-DO11-03 |
+| NOM-081 | Sonómetro EA-SO11-01, calibrador acústico EA-CA11-02 (sin dosímetro) |
+| NOM-015 | Monitor de estrés térmico EA-MT15-05, anemómetro EA-AN15-04, termómetro de vidrio EA-TL15-06, termómetro digital EA-TD15-14 (el EA-TL15-07 se agrega a mano) |
+| NOM-022 | Medidor de resistencia a tierras EA-TK22-08, décadas EA-DR22-13, multímetro EA-MO22-15 (el higrómetro se agrega a mano) |
+| NOM-024 | Calibrador de vibraciones EA-CV24-09, medidor de vibraciones humanas EA-TV24-10 |
+| NOM-025 | Luxómetro EA-LX25-12 (el calibrado) |
+
+**Perfil por equipo** (`PERFILES_EQUIPO`; fuente: relación «Actividad 021226»)
+
+| Equipo | Componentes que aplican | Accesorios | Baterías |
+|---|---|---|---|
+| Luxómetro EA-LX25-12 | Botones, Pantalla, Cables, Terminales | Estuche, partes para extensión y cable | 2 × 1.5 V |
+| Sonómetro EA-SO11-01 | Botones, Pantalla, Terminales | Estuche, tripié y pantalla contra viento | 4 × 1.5 V AAA Energizer |
+| Calibrador acústico EA-CA11-02 | Botones | Estuche (compartido con sonómetro) | 2 × 1.5 V AAA |
+| Anemómetro EA-AN15-04 | Botones, Tapas, Pantalla | Estuche de piel | 2 × 1.5 V AAA |
+| Monitor de estrés térmico EA-MT15-05 | Botones, Pantalla, Cables, Terminales | Estuche, cubre bulbos, cople de conexión y agua destilada | 1 pila de 9 V |
+| Termómetro de vidrio EA-TL15-06 / 07 | Ninguno | Estuche | No aplica |
+| Resistencia a tierras EA-TK22-08 | Las 6 | 3 rollos de cable (rojo, verde, amarillo), 4 picas y martillo | 8 × 1.5 V AA |
+| Calibrador de vibraciones EA-CV24-09 | Botones, Terminales | Estuche y funda | 2 × 1.5 V |
+| Vibraciones humanas EA-TV24-10 | Botones, Cables, Terminales | Estuche, accesorio cuerpo completo (plato), accesorio mano-brazo y tablet | Integrada recargable |
+| Higrómetro EA-HG22-11 | Pantalla | Caja de cartón | 1 × 1.5 V AAA |
+| Décadas EA-DR22-13 | Perillas | Sin accesorios | No aplica |
+| Termómetro digital EA-TD15-14 | Botones, Pantalla | Estuche | 1 pieza |
+| Multímetro EA-MO22-15 | Botones, Pantalla, Perillas, Terminales | Estuche y dos cables | 2 × 1.5 V AA |
+| Dosímetro EA-DO11-03 | Botones, Pantalla, Cables, Terminales | Estuche (compartido con sonómetro), cable con micrófono y pantalla contra viento | 1 pila de 9 V |
+
+Pruebas: `node --test tests/registro-equipos.test.cjs` (requiere Playwright con Chromium).
 
 **Nombre del PDF al guardar**
 
