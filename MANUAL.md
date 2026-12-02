@@ -1042,6 +1042,36 @@ Configuración en `BACKEND_FIXES.gs` → `CONFIG.ENVIO_OT` (remitente, nombre vi
 
 ---
 
+### 8.7 Correos automáticos desde notificaciones@
+
+Los acuses, avisos internos y alertas salen de `notificaciones@ejecutivambiental.com` (nombre visible "Ejecutiva Ambiental"). Al contestar, la respuesta va a `direccion.general@`, `operaciones@` y `aclientes@`. Configuración en `BACKEND_FIXES.gs` → `CONFIG.NOTIFICACIONES` y `CONFIG.EMAIL_CALIDAD`.
+
+| Correo | Destinatarios |
+|---|---|
+| Acuse de registro PAIC | El asesor |
+| Confirmación de registro SEAPD | El cliente |
+| Aviso de solicitud de cambio de datos | El correo registrado del cliente |
+| Nuevo registro PAIC / SEAPD | Equipo (`EMAIL_TO`) + `calidad@` |
+| Cambios de cliente por aprobar | Equipo (`EMAIL_TO`) |
+| OT cancelada o reprogramada | Equipo (`EMAIL_TO`) + `calidad@` |
+| Alerta de usuario desactivado / Error crítico | `direccion.general@` |
+
+**No cambian:** la OT al cliente (sigue saliendo de `operaciones@`, ver 8.6), el código del Portal de Clientes (`PORTAL/`) y los avisos de respaldo (`RESPALDO.gs`), que son proyectos aparte.
+
+**Si el alias no está configurado** o Gmail rechaza el envío con él, el correo sale como antes (desde la cuenta dueña del script, sin "Responder a") y queda una nota en el registro de ejecuciones. Nunca se pierde un aviso por esta causa.
+
+#### Pasos manuales (una sola vez)
+
+1. **cPanel → Cuentas de correo:** crear el buzón `notificaciones@ejecutivambiental.com` (buzón real, no reenviador).
+2. **cPanel → Reenviadores:** reenviar `notificaciones@` a `aclientes@` y `direccion.general@`, para que vean los rebotes (correos mal escritos que no se entregan).
+3. **"Enviar como"** en la cuenta dueña del script, igual que en 8.6 paso 1: nombre `Ejecutiva Ambiental`, dirección `notificaciones@ejecutivambiental.com`, **desmarcar** "Tratar como alias", SMTP de HostGator con el usuario y la contraseña del buzón. Confirmar con el código que llega al buzón.
+4. **cPanel → Email Deliverability:** SPF y DKIM en verde.
+5. Copiar `BACKEND_FIXES.gs` al editor, ejecutar `runUnitTests` (0 FAIL) y publicar **Nueva versión** (ver 8.5).
+
+#### Prueba
+
+Ejecutar `probarCorreosRegistro('tu-correo@ejecutivambiental.com')` desde el editor: debe llegar **de** `notificaciones@` y, al dar "Responder", aparecer las tres direcciones del equipo. Estos correos de prueba no van a `calidad@` ni al equipo.
+
 ## 9. Sistema de Respaldos
 
 **Archivo:** `RESPALDO.gs`
