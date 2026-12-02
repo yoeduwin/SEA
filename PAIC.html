@@ -141,7 +141,7 @@
       <div class="modal-header"><h2>Bienvenido al PAIC</h2></div>
       <div class="modal-body" style="text-align:center;">
         <p style="font-size:14px;line-height:1.7;"><strong>PORTAL DE ASESORES, INTERMEDIARIOS Y CONSULTORÍAS</strong></p>
-        <p style="color:#666;font-size:13px;line-height:1.8;margin-top:12px;">Esta plataforma permite a asesores, intermediarios y consultorías registrar y mantener actualizados los datos de la <strong>empresa evaluada</strong>: la planta o sucursal donde Ejecutiva Ambiental realizará el servicio. No se registran aquí los datos del despacho o consultoría.</p>
+        <p style="color:#666;font-size:13px;line-height:1.8;margin-top:12px;">Esta plataforma permite a asesores, intermediarios y consultorías registrar y mantener actualizados los datos de la <strong>empresa evaluada</strong>: la planta o sucursal donde Ejecutiva Ambiental realizará el servicio. No se registran aquí los datos de la consultoría o despacho.</p>
         <p class="aviso-empresas" style="margin:16px 0 0;">¿Eres la empresa que recibirá el servicio? Regístrate en <a href="https://ejecutivambiental.com/clientes/">ejecutivambiental.com/clientes</a></p>
         <button type="button" class="btn-modal btn-confirm" style="margin-top:25px;" onclick="closeWelcomeModal()">Continuar al registro</button>
       </div>
@@ -206,7 +206,7 @@
           <div class="form-grid">
             <div class="form-group">
               <label>Asesor / Consultor (empresa)<span class="required">*</span></label>
-              <input type="text" name="asesor_consultor" required placeholder="Nombre de tu despacho o consultoría (si eres independiente, escribe tu nombre)">
+              <input type="text" name="asesor_consultor" required placeholder="Nombre de tu consultoría o despacho (si eres independiente, escribe tu nombre)">
             </div>
             <div class="form-group">
               <label>Correo para confirmación del registro<span class="required">*</span></label>
@@ -218,7 +218,7 @@
 
         <div class="section">
           <div class="section-header">Empresa donde realizaremos el servicio</div>
-          <div class="section-note">Escribe los datos de la empresa que vamos a visitar, no los de tu despacho o consultoría.</div>
+          <div class="section-note">Escribe los datos de la empresa que vamos a visitar, no los de tu consultoría o despacho.</div>
           <div id="returningBanner" class="returning-banner">
             <div class="banner-text"><strong>RFC identificado</strong><br>Verifique los datos pre-llenados y complete lo que falte.</div>
             <button type="button" class="btn-clear-prefill" onclick="clearPrefill()">Limpiar datos</button>
@@ -757,7 +757,7 @@
         ${avisosHtml}
         <div class="confirma-resumen">
           Vas a registrar a <strong>${escHtml(fd.get('razon_social'))}</strong>, sucursal <strong>${escHtml(fd.get('sucursal'))}</strong>, ${direccion ? `en <strong>${escHtml(direccion)}</strong>` : 'en la dirección ya registrada'}.
-          <label class="confirma-check"><input type="checkbox" id="confirmaEmpresa" onchange="document.getElementById('btnConfirmarEnvio').disabled=!this.checked"> Confirmo que esta es la empresa donde se realizará el servicio, no mi despacho.</label>
+          <label class="confirma-check"><input type="checkbox" id="confirmaEmpresa" onchange="document.getElementById('btnConfirmarEnvio').disabled=!this.checked"> Confirmo que esta es la empresa donde se realizará el servicio, no mi consultoría o despacho.</label>
         </div>
         <div class="modal-buttons">
           <button type="button" class="btn-modal btn-confirm" id="btnConfirmarEnvio" disabled onclick="confirmAndSend()">Confirmar y enviar</button>

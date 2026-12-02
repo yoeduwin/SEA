@@ -1,7 +1,7 @@
 /**
  * paic-avisos.js — Avisos por coincidencia para el PAIC
  *
- * Detecta cuando un asesor parece registrar a su propio despacho en lugar de
+ * Detecta cuando un asesor parece registrar a su propia consultoría o despacho en lugar de
  * la empresa evaluada, y errores de dedo en los correos. Solo ADVIERTE: no
  * cambia ni bloquea lo que se envía. Los datos que recibe el backend son
  * exactamente los que el asesor capturó.
@@ -56,7 +56,7 @@
     'quien', 'atienda', 'ambiental', 'proteccion', 'civil', 'medio', 'ambiente'
   ]);
 
-  // Dominios de correo gratuitos: compartirlos no indica que sea el mismo despacho.
+  // Dominios de correo gratuitos: compartirlos no indica que sea la misma consultoría o despacho.
   const DOMINIOS_GRATUITOS = new Set([
     'gmail.com', 'hotmail.com', 'hotmail.es', 'outlook.com', 'outlook.es',
     'live.com', 'live.com.mx', 'yahoo.com', 'yahoo.com.mx', 'icloud.com',
@@ -196,7 +196,7 @@
     const razon = val('razon_social');
 
     if (razon && despacho && similitudEmpresas(razon, despacho) >= UMBRAL_EMPRESA) {
-      agregar('razon_social', 'Parece que registraste a tu despacho. Aquí van los datos de la empresa que vamos a visitar.');
+      agregar('razon_social', 'Parece que registraste a tu consultoría o despacho. Aquí van los datos de la empresa que vamos a visitar.');
     } else if (razon && asesor && razonEsPersona(razon, asesor)) {
       agregar('razon_social', 'Esta razón social coincide con el nombre del asesor. Aquí van los datos de la empresa que vamos a visitar.');
     }

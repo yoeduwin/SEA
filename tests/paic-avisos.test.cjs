@@ -40,7 +40,7 @@ test('caso 1 (asesor se registra): avisa en razón social, responsable y correo 
 
 test('caso 2 (despacho se registra): avisa despacho, correo parecido, dominio mal escrito y puesto', () => {
   const av = A.evaluar(DESPACHO_SE_REGISTRA);
-  assert.match(av.razon_social[0], /registraste a tu despacho/);
+  assert.match(av.razon_social[0], /registraste a tu consultoría o despacho/);
   assert.match(av.correo_acuse[0], /grupoalcio@gmail\.com\?/);
   assert.ok(av.correo_informe.some(m => /Se parece mucho/.test(m)));
   assert.ok(av.responsable.some(m => /Parece un puesto/.test(m)));
