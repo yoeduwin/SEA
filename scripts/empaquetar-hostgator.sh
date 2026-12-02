@@ -27,6 +27,8 @@ armar clientes SEAPD.html
 armar asesores PAIC.html paic-avisos.js
 
 mkdir -p "$SALIDA"
+# Ruta absoluta: el zip se crea desde dentro de $TMP.
+SALIDA="$(cd "$SALIDA" && pwd)"
 ZIP="$SALIDA/sea-portales-hostgator.zip"
 rm -f "$ZIP"
 (cd "$TMP" && zip -qr "$ZIP" clientes asesores)
