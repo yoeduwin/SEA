@@ -94,6 +94,16 @@
     .modal-buttons { display:flex; gap:15px; justify-content:center; margin-top:25px; }
     .btn-modal { padding:12px 30px; border:none; border-radius:5px; font-size:13px; font-weight:600; cursor:pointer; }
     .btn-confirm { background:#1e5a3e; color:#fff; }
+    .btn-confirm:disabled { background:#9bb5a7; cursor:not-allowed; }
+    /* Avisos por coincidencia: solo advierten, no bloquean el envío */
+    .aviso-campo { background:#fff8e1; border-left:4px solid #f9a825; color:#6d4c00; padding:8px 12px; margin-top:6px; border-radius:3px; font-size:12px; line-height:1.5; }
+    .aviso-campo p { margin:0; }
+    .aviso-campo p + p { margin-top:4px; }
+    .aviso-empresas { background:#e8f5e9; border:1px solid #a5d6a7; color:#1b5e20; padding:10px 14px; border-radius:5px; margin-bottom:18px; font-size:13px; }
+    .aviso-empresas a { color:#1e5a3e; font-weight:700; }
+    .confirma-resumen { background:#f0f9f4; border-left:4px solid #1e5a3e; padding:12px 15px; margin-top:20px; line-height:1.6; }
+    .confirma-check { display:flex; gap:10px; align-items:flex-start; margin-top:12px; font-weight:600; color:#1e5a3e; cursor:pointer; text-transform:none; font-size:13px; letter-spacing:0; }
+    .confirma-check input { margin-top:3px; width:auto; }
     .btn-cancel { background:#6c757d; color:#fff; }
     .rfc-search-modal .modal-search-box { display:flex; gap:10px; margin:20px 0; }
     .rfc-search-modal .modal-search-box input { flex:1; padding:12px 15px; font-size:15px; text-transform:uppercase; }
@@ -124,14 +134,15 @@
   </style>
 </head>
 <body>
-  <div class="version-tag">PAIC v1.1</div>
+  <div class="version-tag">PAIC v1.2</div>
 
   <div id="welcomeModal" class="modal-overlay">
     <div class="modal-content" style="max-width:620px;">
       <div class="modal-header"><h2>Bienvenido al PAIC</h2></div>
       <div class="modal-body" style="text-align:center;">
         <p style="font-size:14px;line-height:1.7;"><strong>PORTAL DE ASESORES, INTERMEDIARIOS Y CONSULTORÍAS</strong></p>
-        <p style="color:#666;font-size:13px;line-height:1.8;margin-top:12px;">Esta plataforma permite a asesores, intermediarios y consultorías registrar y mantener actualizados los datos del cliente final y de la sucursal con la que Ejecutiva Ambiental trabajará.</p>
+        <p style="color:#666;font-size:13px;line-height:1.8;margin-top:12px;">Esta plataforma permite a asesores, intermediarios y consultorías registrar y mantener actualizados los datos de la <strong>empresa evaluada</strong>: la planta o sucursal donde Ejecutiva Ambiental realizará el servicio. No se registran aquí los datos de la consultoría o despacho.</p>
+        <p class="aviso-empresas" style="margin:16px 0 0;">¿Eres la empresa que recibirá el servicio? Regístrate en <a href="https://ejecutivambiental.com/clientes/">ejecutivambiental.com/clientes</a></p>
         <button type="button" class="btn-modal btn-confirm" style="margin-top:25px;" onclick="closeWelcomeModal()">Continuar al registro</button>
       </div>
     </div>
@@ -146,11 +157,11 @@
 
   <div id="returningModal" class="modal-overlay rfc-search-modal">
     <div class="modal-content" style="max-width:650px;">
-      <div class="modal-header"><h2>Cliente ya registrado</h2></div>
+      <div class="modal-header"><h2>Empresa ya registrada</h2></div>
       <div class="modal-body">
-        <p style="color:#555;line-height:1.6;">Busque por RFC para actualizar una sucursal ya registrada o dar de alta una nueva sucursal del mismo cliente.</p>
+        <p style="color:#555;line-height:1.6;">Busque por RFC para actualizar una sucursal ya registrada o dar de alta una nueva sucursal de la misma empresa evaluada.</p>
         <div class="modal-search-box">
-          <input type="text" id="rfcSearch" maxlength="13" placeholder="RFC del cliente">
+          <input type="text" id="rfcSearch" maxlength="13" placeholder="RFC de la empresa evaluada">
           <button type="button" class="btn-search" id="btnSearchRFC" onclick="searchClientByRFC()">Buscar</button>
         </div>
         <div id="rfcSearchResult" class="rfc-search-result"></div>
@@ -171,7 +182,7 @@
       <div class="document-info">
         <h2>PAIC</h2>
         <p>Portal de Asesores, Intermediarios y Consultorías</p>
-        <span class="paic-badge">1 registro = 1 cliente / sucursal</span><br>
+        <span class="paic-badge">1 registro = 1 empresa evaluada (planta o sucursal)</span><br>
         <button type="button" class="btn-returning" onclick="openReturningModal()">¿RFC ya registrado?</button>
       </div>
     </div>
@@ -182,6 +193,7 @@
           <ol id="paicProgresoPasos"></ol>
           <span class="faltan" id="paicFaltan" aria-live="polite"></span>
         </nav>
+        <p class="aviso-empresas">¿Eres la empresa que recibirá el servicio? Regístrate en <a href="https://ejecutivambiental.com/clientes/">ejecutivambiental.com/clientes</a></p>
         <div class="section">
           <div class="section-header">Datos del asesor / intermediario</div>
           <div class="section-note">Estos datos identifican a quien realiza el registro. El correo de confirmación del PAIC se enviará al asesor, no al cliente final.</div>
@@ -193,8 +205,8 @@
           </div>
           <div class="form-grid">
             <div class="form-group">
-              <label>Asesor / Consultor (empresa)</label>
-              <input type="text" name="asesor_consultor" placeholder="Despacho o consultoría, si aplica">
+              <label>Asesor / Consultor (empresa)<span class="required">*</span></label>
+              <input type="text" name="asesor_consultor" required placeholder="Nombre de tu consultoría o despacho (si eres independiente, escribe tu nombre)">
             </div>
             <div class="form-group">
               <label>Correo para confirmación del registro<span class="required">*</span></label>
@@ -205,14 +217,15 @@
         </div>
 
         <div class="section">
-          <div class="section-header">Cliente / sucursal</div>
+          <div class="section-header">Empresa donde realizaremos el servicio</div>
+          <div class="section-note">Escribe los datos de la empresa que vamos a visitar, no los de tu consultoría o despacho.</div>
           <div id="returningBanner" class="returning-banner">
             <div class="banner-text"><strong>RFC identificado</strong><br>Verifique los datos pre-llenados y complete lo que falte.</div>
             <button type="button" class="btn-clear-prefill" onclick="clearPrefill()">Limpiar datos</button>
           </div>
           <div class="form-grid">
             <div class="form-group full-width">
-              <label>Denominación / Razón social<span class="required">*</span></label>
+              <label>Razón social de la empresa evaluada<span class="required">*</span></label>
               <input type="text" name="razon_social" required>
             </div>
           </div>
@@ -225,17 +238,17 @@
           </div>
           <div class="form-grid">
             <div class="form-group">
-              <label>RFC<span class="required">*</span></label>
+              <label>RFC de la empresa evaluada<span class="required">*</span></label>
               <input type="text" name="rfc" required maxlength="13" style="text-transform:uppercase;">
             </div>
             <div class="form-group">
-              <label>Teléfono empresa<span class="required">*</span></label>
+              <label>Teléfono de la empresa evaluada<span class="required">*</span></label>
               <input type="tel" name="telefono_empresa" required>
             </div>
           </div>
           <div class="form-grid">
             <div class="form-group full-width">
-              <label>Representante legal<span class="required">*</span></label>
+              <label>Representante legal de la empresa evaluada<span class="required">*</span></label>
               <input type="text" name="representante_legal" required>
             </div>
           </div>
@@ -293,7 +306,7 @@
 
         <div class="section">
           <div class="section-header">Datos para informes</div>
-          <div class="section-note">Estos datos pertenecen al cliente/sucursal y podrán reutilizarse en sus futuras órdenes de trabajo mientras continúen vigentes.</div>
+          <div class="section-note">Estos datos pertenecen a la empresa evaluada y podrán reutilizarse en sus futuras órdenes de trabajo mientras continúen vigentes.</div>
           <div class="form-grid">
             <div class="form-group full-width">
               <label>Nombre de a quién se dirige el informe<span class="required">*</span></label>
@@ -308,9 +321,9 @@
           </div>
           <div class="form-grid">
             <div class="form-group full-width">
-              <label>Correo del cliente para informes<span class="required">*</span></label>
+              <label>Correo de la empresa evaluada para informes<span class="required">*</span></label>
               <input type="email" name="correo_informe" required>
-              <span class="helper-text">Este correo pertenece al cliente final y es al que se enviarán los informes. Si no quieres que llegue directo, coloca el tuyo, pero considera que aparecerá en el informe.</span>
+              <span class="helper-text">Este correo pertenece a la empresa evaluada y es al que se enviarán los informes. Si no quieres que llegue directo, coloca el tuyo, pero considera que aparecerá en el informe.</span>
             </div>
           </div>
         </div>
@@ -560,11 +573,12 @@
     <a href="https://wa.me/522791113533" target="_blank" rel="noopener" class="floating-btn whatsapp" title="WhatsApp">💬</a>
   </div>
 
+  <script src="paic-avisos.js"></script>
   <script>
     const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby8t7Py-cilePxLiGa-Lq7Df73XaRlmkRYV_kXbTs79HFydaJyub8muA0PBLRkPevUuXg/exec';
     const MAX_FILE_SIZE = 10 * 1024 * 1024;
     const MAX_TOTAL_SIZE = 25 * 1024 * 1024;
-    const WELCOME_COOKIE_NAME = 'ea_paic_welcome_v11';
+    const WELCOME_COOKIE_NAME = 'ea_paic_welcome_v12';
     const WELCOME_COOKIE_DAYS = 30;
 
     function escHtml(value) {
@@ -711,9 +725,16 @@
         const file = input.files?.[0];
         if (file) files.push({ label: input.closest('.file-upload-group')?.querySelector('label')?.textContent.replace('*','').trim() || input.name, name:file.name, size:formatFileSize(file.size) });
       });
+      const direccion = String(fd.get('direccion_evaluacion') || '').trim().replace(/\.+$/, '');
+      // Los avisos pendientes se repiten aquí para que el asesor los vea antes de confirmar.
+      const ETIQUETAS_AVISO = { razon_social:'Razón social', representante_legal:'Representante legal', responsable:'Responsable de atendernos', correo_acuse:'Correo de confirmación', correo_informe:'Correo para informes' };
+      const pendientes = Object.entries(paicAvisosActuales()).flatMap(([campo, msgs]) => msgs.map(m => `${ETIQUETAS_AVISO[campo] || campo}: ${m}`));
+      const avisosHtml = pendientes.length
+        ? `<div class="aviso-campo" style="margin-top:20px;"><p><strong>Revisa antes de enviar:</strong></p>${pendientes.map(m => `<p>• ${escHtml(m)}</p>`).join('')}</div>`
+        : '';
       const html = `
         <div class="confirmation-section">
-          <h3>Cliente / sucursal</h3>
+          <h3>Empresa evaluada</h3>
           <div class="confirmation-item"><span class="confirmation-label">Razón Social:</span><span class="confirmation-value">${escHtml(fd.get('razon_social'))}</span></div>
           <div class="confirmation-item"><span class="confirmation-label">Sucursal:</span><span class="confirmation-value">${escHtml(fd.get('sucursal'))}</span></div>
           <div class="confirmation-item"><span class="confirmation-label">RFC:</span><span class="confirmation-value">${escHtml(fd.get('rfc'))}</span></div>
@@ -722,7 +743,7 @@
         <div class="confirmation-section">
           <h3>Correos</h3>
           <div class="confirmation-item"><span class="confirmation-label">Acuse al asesor:</span><span class="confirmation-value"><strong>${escHtml(fd.get('correo_acuse'))}</strong></span></div>
-          <div class="confirmation-item"><span class="confirmation-label">Informes del cliente:</span><span class="confirmation-value">${escHtml(fd.get('correo_informe'))}</span></div>
+          <div class="confirmation-item"><span class="confirmation-label">Informes de la empresa evaluada:</span><span class="confirmation-value">${escHtml(fd.get('correo_informe'))}</span></div>
         </div>
         <div class="confirmation-section">
           <h3>Servicio de medición</h3>
@@ -732,9 +753,14 @@
           <h3>Documentación adjunta (${files.length})</h3>
           ${files.length ? `<ul class="file-list">${files.map(f => `<li>${escHtml(f.label)}<br><strong>${escHtml(f.name)}</strong> (${escHtml(f.size)})</li>`).join('')}</ul>` : '<p>No se adjuntaron archivos.</p>'}
         </div>
-        <div class="warning-box"><strong>Importante:</strong> Este envío registra o actualiza los datos del cliente/sucursal a través del asesor o intermediario. No genera una orden de trabajo. La OT se gestiona por separado en SEAOT.</div>
+        <div class="warning-box"><strong>Importante:</strong> Este envío registra o actualiza los datos de la empresa evaluada a través del asesor o intermediario. No genera una orden de trabajo. La OT se gestiona por separado en SEAOT.</div>
+        ${avisosHtml}
+        <div class="confirma-resumen">
+          Vas a registrar a <strong>${escHtml(fd.get('razon_social'))}</strong>, sucursal <strong>${escHtml(fd.get('sucursal'))}</strong>, ${direccion ? `en <strong>${escHtml(direccion)}</strong>` : 'en la dirección ya registrada'}.
+          <label class="confirma-check"><input type="checkbox" id="confirmaEmpresa" onchange="document.getElementById('btnConfirmarEnvio').disabled=!this.checked"> Confirmo que esta es la empresa donde se realizará el servicio, no mi consultoría o despacho.</label>
+        </div>
         <div class="modal-buttons">
-          <button type="button" class="btn-modal btn-confirm" onclick="confirmAndSend()">Confirmar y enviar</button>
+          <button type="button" class="btn-modal btn-confirm" id="btnConfirmarEnvio" disabled onclick="confirmAndSend()">Confirmar y enviar</button>
           <button type="button" class="btn-modal btn-cancel" onclick="closeConfirmationModal()">Corregir datos</button>
         </div>`;
       document.getElementById('confirmationContent').innerHTML = html;
@@ -758,6 +784,7 @@
     }
 
     async function confirmAndSend() {
+      if (!document.getElementById('confirmaEmpresa')?.checked) return;
       closeConfirmationModal();
       const form = document.getElementById('paicForm');
       const submitBtn = document.getElementById('submitBtn');
@@ -947,13 +974,13 @@
       banner?.classList.add('active');
 
       if (rfcInput) { rfcInput.value=rfc; rfcInput.dispatchEvent(new Event('input')); }
-      closeReturningModal(); document.querySelector('.form-content')?.scrollIntoView({behavior:'smooth'});
+      closeReturningModal(); paicMostrarAvisos(); document.querySelector('.form-content')?.scrollIntoView({behavior:'smooth'});
     }
 
     // En la actualización de una sucursal existente, los datos del cliente dejan
     // de ser obligatorios: vacío = conservar lo registrado. Los datos del asesor
     // y la indicación NOM-020 siguen siendo obligatorios; RFC y sucursal quedan fijos.
-    const CAMPOS_FIJOS_ACTUALIZACION=['razon_social','rfc','sucursal','nombre_solicitante','correo_acuse','aplica_nom020'];
+    const CAMPOS_FIJOS_ACTUALIZACION=['razon_social','rfc','sucursal','nombre_solicitante','asesor_consultor','correo_acuse','aplica_nom020'];
     function setModoActualizacion(activo) {
       const form=document.getElementById('paicForm');
       if (!form) return;
@@ -994,6 +1021,44 @@
     }
     window.clearPrefill=clearPrefill;
 
+    // Avisos por coincidencia (paic-avisos.js): franja amarilla debajo del campo
+    // al salir de él. Solo advierten; no cambian ni bloquean lo que se envía.
+    const CAMPOS_CON_AVISO = ['razon_social','representante_legal','responsable','correo_acuse','correo_informe'];
+    function paicAvisosActuales() {
+      const form = document.getElementById('paicForm');
+      if (!form || !window.PAIC_AVISOS) return {};
+      const valores = {};
+      new FormData(form).forEach((v, k) => { if (typeof v === 'string') valores[k] = v; });
+      return window.PAIC_AVISOS.evaluar(valores);
+    }
+    function paicMostrarAvisos() {
+      const avisos = paicAvisosActuales();
+      CAMPOS_CON_AVISO.forEach(campo => {
+        const input = document.querySelector(`#paicForm [name="${campo}"]`);
+        if (!input) return;
+        let caja = input.parentElement.querySelector(`.aviso-campo[data-aviso-para="${campo}"]`);
+        const mensajes = avisos[campo] || [];
+        if (!mensajes.length) { caja?.remove(); return; }
+        if (!caja) {
+          caja = document.createElement('div');
+          caja.className = 'aviso-campo';
+          caja.dataset.avisoPara = campo;
+          caja.setAttribute('role', 'status');
+          input.insertAdjacentElement('afterend', caja);
+        }
+        caja.innerHTML = mensajes.map(m => `<p>${escHtml(m)}</p>`).join('');
+      });
+    }
+    (function iniciarAvisos() {
+      const form = document.getElementById('paicForm');
+      if (!form) return;
+      // Se revisan todos al salir de cualquier campo: el despacho puede
+      // capturarse después de la razón social, o venir del buscador de RFC.
+      form.addEventListener('focusout', paicMostrarAvisos);
+      form.addEventListener('change', paicMostrarAvisos);
+      form.addEventListener('reset', () => setTimeout(paicMostrarAvisos, 0));
+    })();
+
     // a***@dominio.com: confirma el destino sin exhibir el correo completo en pantalla.
     function enmascararCorreo(correo) {
       const [usuario, dominio] = String(correo).split('@');
@@ -1008,7 +1073,7 @@
       const lista = document.getElementById('paicProgresoPasos');
       const faltanEl = document.getElementById('paicFaltan');
       if (!form || !lista) return;
-      const NOMBRES = ['Asesor', 'Cliente y sucursal', 'Informes', 'Descripción', 'Documentos', 'NOM-020'];
+      const NOMBRES = ['Asesor', 'Empresa evaluada', 'Informes', 'Descripción', 'Documentos', 'NOM-020'];
       const secciones = [...form.querySelectorAll(':scope > .section')];
       const botones = secciones.map((sec, i) => {
         const li = document.createElement('li');

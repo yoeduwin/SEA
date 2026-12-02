@@ -1027,7 +1027,7 @@ Configuración en `BACKEND_FIXES.gs` → `CONFIG.ENVIO_OT` (remitente, nombre vi
 
 #### Pasos manuales (una sola vez)
 
-1. **"Enviar como" en la cuenta dueña del script** (la de "Ejecutar como: Yo"): Gmail → ⚙️ → *Ver toda la configuración* → *Cuentas e importación* → *Enviar como* → *Añadir otra dirección de correo*. Nombre `Ejecutiva Ambiental - Operaciones`, dirección `operaciones@ejecutivambiental.com`; **desmarcar** "Tratar como alias"; servidor SMTP de HostGator (p. ej. `mail.ejecutivambiental.com`, puerto 465 SSL o 587 TLS, usuario = la dirección completa y su contraseña). Confirmar con el código que llega a operaciones@. Si falta este paso, SEAOT muestra "no tiene dado de alta … como Enviar como" y no envía nada.
+1. **"Enviar como" en la cuenta dueña del script** (la de "Ejecutar como: Yo"): Gmail → ⚙️ → *Ver toda la configuración* → *Cuentas e importación* → *Enviar como* → *Añadir otra dirección de correo*. Nombre `Ejecutiva Ambiental - Operaciones`, dirección `operaciones@ejecutivambiental.com`; **desmarcar** "Tratar como alias"; servidor SMTP del correo del dominio (hoy Titan: `smtp.titan.email`, puerto 587 TLS; usuario = la dirección completa y su contraseña). Confirmar con el código que llega a operaciones@. Si falta este paso, SEAOT muestra "no tiene dado de alta … como Enviar como" y no envía nada.
 2. Copiar `BACKEND_FIXES.gs` y `TESTS_BACKEND.gs` al editor, ejecutar `runUnitTests` (0 FAIL) y publicar **Nueva versión** sobre la implementación existente (ver 8.5). Debe seguir en *Ejecutar como: Yo* y *Cualquier usuario*.
 3. Al ejecutar por primera vez, aceptar los permisos que pida Google (Gmail, Drive y Hojas de cálculo; el script ya los usaba).
 
@@ -1041,6 +1041,40 @@ Configuración en `BACKEND_FIXES.gs` → `CONFIG.ENVIO_OT` (remitente, nombre vi
 6. Comparar el PDF descargado con el de **🖨️ Imprimir** del mismo formulario.
 
 ---
+
+### 8.7 Correos automáticos desde notificaciones@
+
+Los acuses, avisos internos y alertas salen de `notificaciones@ejecutivambiental.com` (nombre visible "Ejecutiva Ambiental"). Al contestar, la respuesta va a `direccion.general@`, `operaciones@` y `aclientes@`. Configuración en `BACKEND_FIXES.gs` → `CONFIG.NOTIFICACIONES` y `CONFIG.EMAIL_CALIDAD`.
+
+| Correo | Destinatarios |
+|---|---|
+| Acuse de registro PAIC | El asesor |
+| Confirmación de registro SEAPD | El cliente |
+| Aviso de solicitud de cambio de datos | El correo registrado del cliente |
+| Nuevo registro PAIC / SEAPD | Equipo (`EMAIL_TO`) + `calidad@` |
+| Cambios de cliente por aprobar | Equipo (`EMAIL_TO`) |
+| OT cancelada o reprogramada | Equipo (`EMAIL_TO`) + `calidad@` |
+| Alerta de usuario desactivado / Error crítico | `direccion.general@` |
+
+**No cambian:** la OT al cliente (sigue saliendo de `operaciones@`, ver 8.6), el código del Portal de Clientes (`PORTAL/`) y los avisos de respaldo (`RESPALDO.gs`), que son proyectos aparte.
+
+**Si el alias no está configurado** o Gmail rechaza el envío con él, el correo sale como antes (desde la cuenta dueña del script, sin "Responder a") y queda una nota en el registro de ejecuciones. Nunca se pierde un aviso por esta causa.
+
+#### Configuración (hecha en diciembre de 2026)
+
+El correo del dominio está en **Titan Email** (administrado desde HostGator), no en cPanel.
+
+1. **Buzón** `notificaciones@ejecutivambiental.com` en Titan → Cuentas de correo (activo).
+2. **Reenvío** (Webmail de Titan → Configuración → Reenviando): todo lo que entra a `notificaciones@` se reenvía a `direccion.general@` y se guarda copia en el buzón. El plan gratuito de Titan permite un solo destino, así que los rebotes (correos mal escritos que no se entregan) llegan a Dirección.
+3. **"Enviar como"** en la cuenta dueña del script: `Ejecutiva Ambiental <notificaciones@ejecutivambiental.com>`, SMTP `smtp.titan.email`, puerto 587 con TLS, usuario = la dirección completa; **no** es la dirección predeterminada.
+4. **Entregabilidad** (Titan → configuración del dominio / Reputación del correo): MX, SPF y DKIM verificados.
+5. Copiar `BACKEND_FIXES.gs` al editor, ejecutar `runUnitTests` (0 FAIL) y publicar **Nueva versión** (ver 8.5).
+
+Si se cambia la contraseña del buzón en Titan, hay que actualizarla también en Gmail → "Enviar como" → editar información; mientras tanto los correos salen desde la cuenta dueña del script.
+
+#### Prueba
+
+Ejecutar `probarCorreosRegistro('tu-correo@ejecutivambiental.com')` desde el editor: debe llegar **de** `notificaciones@` y, al dar "Responder", aparecer las tres direcciones del equipo. Estos correos de prueba no van a `calidad@` ni al equipo.
 
 ## 9. Sistema de Respaldos
 
