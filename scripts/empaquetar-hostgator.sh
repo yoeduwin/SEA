@@ -14,15 +14,17 @@ SALIDA="${1:-$RAIZ/dist}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-armar() {   # $1 carpeta destino, $2 html de origen
-  mkdir -p "$TMP/$1"
-  cp "$RAIZ/$2"                  "$TMP/$1/index.html"
-  cp "$RAIZ/recaptcha.js"        "$TMP/$1/recaptcha.js"
-  cp "$RAIZ/hostgator/.htaccess" "$TMP/$1/.htaccess"
+armar() {   # $1 carpeta destino, $2 html de origen, $3... scripts extra
+  local destino="$1" html="$2"; shift 2
+  mkdir -p "$TMP/$destino"
+  cp "$RAIZ/$html"               "$TMP/$destino/index.html"
+  cp "$RAIZ/recaptcha.js"        "$TMP/$destino/recaptcha.js"
+  cp "$RAIZ/hostgator/.htaccess" "$TMP/$destino/.htaccess"
+  for extra in "$@"; do cp "$RAIZ/$extra" "$TMP/$destino/$extra"; done
 }
 
 armar clientes SEAPD.html
-armar asesores PAIC.html
+armar asesores PAIC.html paic-avisos.js
 
 mkdir -p "$SALIDA"
 ZIP="$SALIDA/sea-portales-hostgator.zip"
