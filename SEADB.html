@@ -1615,9 +1615,11 @@
 
         function abrirModalBaja(c) {
             const { body, ftr } = cliModalBase('cliBajaModal', '🗑 Dar de baja un cliente');
-            const similares = (cliData.clientes || []).filter(o => o.huella !== c.huella &&
+            // Se excluye esta misma fila (no su huella): dos filas idénticas comparten huella
+            // y una puede conservarse al eliminar la otra.
+            const similares = (cliData.clientes || []).filter(o => o !== c &&
                 ((c.rfc && o.rfc === c.rfc) || cliNorm(o.razon_social) === cliNorm(c.razon_social)));
-            const otros = (cliData.clientes || []).filter(o => o.huella !== c.huella && similares.indexOf(o) === -1);
+            const otros = (cliData.clientes || []).filter(o => o !== c && similares.indexOf(o) === -1);
             const opcion = o => `<option value="${escHtml(o.huella)}">${escHtml(o.razon_social)} · ${escHtml(o.sucursal)} · ${escHtml(o.rfc || 'sin RFC')} · reg. ${escHtml(o.fecha_registro)}</option>`;
             body.innerHTML = `
                 <div class="alert-message"><strong>${escHtml(c.razon_social)}</strong> · ${escHtml(c.sucursal)}<br>RFC ${escHtml(c.rfc || '-')} · registrado ${escHtml(c.fecha_registro)} · ${c.total_ots} OT(s)</div>

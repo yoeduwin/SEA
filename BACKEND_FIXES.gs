@@ -1256,10 +1256,11 @@ const BAJAS_CLIENTE_ = {
 };
 const BAJAS_HEADERS_ = ['ID', 'Fecha solicitud', 'Tipo', 'Motivo', 'Detalle', 'RFC', 'Sucursal', 'Razón social',
   'Se conserva (duplicado)', 'Solicitó', 'Aprobó dirección', 'Fecha dirección', 'Aprobó operaciones',
-  'Fecha operaciones', 'Estatus', 'Fecha aplicación', 'Rechazó', 'Baja reactivada (ID)', 'Huella', 'Registro original (JSON)'];
+  'Fecha operaciones', 'Estatus', 'Fecha aplicación', 'Rechazó', 'Baja reactivada (ID)', 'Huella', 'Registro original (JSON)',
+  'Huella conservada'];
 const CB_ = { ID: 0, FECHA: 1, TIPO: 2, MOTIVO: 3, DETALLE: 4, RFC: 5, SUCURSAL: 6, RAZON: 7, CONSERVA: 8,
   SOLICITO: 9, APR_DIR: 10, FECHA_DIR: 11, APR_OPS: 12, FECHA_OPS: 13, ESTATUS: 14, FECHA_APLICA: 15,
-  RECHAZO: 16, REF_BAJA: 17, HUELLA: 18, REGISTRO: 19 };
+  RECHAZO: 16, REF_BAJA: 17, HUELLA: 18, REGISTRO: 19, HUELLA_CONSERVA: 20 };
 
 function aprobadoresBajaCliente_() {
   const props = PropertiesService.getScriptProperties();
@@ -1309,6 +1310,37 @@ function buscarFilaPorHuella_(display, huella) {
     if (huellaFilaCliente_(display[i]) === huella) return i;
   }
   return -1;
+}
+
+// Cuántas filas del maestro tienen esa huella (dos filas idénticas comparten huella).
+function contarFilasPorHuella_(display, huella) {
+  let n = 0;
+  for (let i = 1; i < display.length; i++) if (huellaFilaCliente_(display[i]) === huella) n++;
+  return n;
+}
+
+// ¿El registro que se conserva en un duplicado sigue en el maestro? Si es una
+// fila idéntica a la que se elimina, deben existir al menos dos.
+function conservaSigueEnMaestro_(display, huella, huellaConserva) {
+  const n = contarFilasPorHuella_(display, huellaConserva);
+  return huellaConserva === huella ? n >= 2 : n >= 1;
+}
+
+// Pendientes (desactivar/eliminar) que dan de baja esa huella o la conservan.
+function bajaPendienteInvolucra_(bajas, huella) {
+  for (let i = 1; i < bajas.length; i++) {
+    const b = bajas[i];
+    if (b[CB_.ESTATUS] !== 'PENDIENTE' || b[CB_.TIPO] === 'REACTIVAR') continue;
+    if (b[CB_.HUELLA] === huella) return 'BAJA';
+    if (b[CB_.HUELLA_CONSERVA] === huella) return 'CONSERVA';
+  }
+  return '';
+}
+
+// ¿Ya hay un registro activo de esa sucursal (p. ej. se volvió a registrar desde un portal)?
+function sucursalActivaEnMaestro_(rfc, sucursal, razonSocial) {
+  const datos = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_CLIENTES).getDataRange().getValues();
+  return buscarFilaClienteExistente_(datos, String(rfc || '').toUpperCase().trim() || 'SIN_RFC', sucursal, razonSocial) !== -1;
 }
 
 // Registro original con fechas marcadas, para restaurarlo tal cual.
@@ -1440,11 +1472,17 @@ function solicitarBajaCliente_(data, usuario) {
   const f = display[idx];
 
   let conserva = '';
+  let hc = '';
   if (motivo === 'DUPLICADO') {
-    const hc = String(data.conserva_huella || '').trim();
-    if (!hc || hc === huella) return { success: false, error: 'Indica cuál registro se conserva (distinto al que se elimina).' };
+    hc = String(data.conserva_huella || '').trim();
+    if (!hc) return { success: false, error: 'Indica cuál registro se conserva (distinto al que se elimina).' };
+    // Misma huella = filas idénticas: solo vale si de verdad hay dos.
+    if (!conservaSigueEnMaestro_(display, huella, hc)) {
+      return { success: false, error: hc === huella
+        ? 'Indica cuál registro se conserva (distinto al que se elimina).'
+        : 'El registro que se conserva cambió o ya no existe. Actualiza la lista.' };
+    }
     const ic = buscarFilaPorHuella_(display, hc);
-    if (ic === -1) return { success: false, error: 'El registro que se conserva cambió o ya no existe. Actualiza la lista.' };
     const c = display[ic];
     conserva = `${c[CL.RAZON_SOCIAL]} / ${String(c[CL.SUCURSAL] || '').trim() || 'Matriz'} (RFC ${c[CL.RFC] || '-'}, registrado ${c[CL.FECHA_REGISTRO] || '-'})`;
   }
@@ -1456,10 +1494,13 @@ function solicitarBajaCliente_(data, usuario) {
 
   const hoja = hojaBajasCliente_();
   const bajas = hoja.getDataRange().getDisplayValues();
-  for (let i = 1; i < bajas.length; i++) {
-    if (bajas[i][CB_.ESTATUS] === 'PENDIENTE' && bajas[i][CB_.HUELLA] === huella && bajas[i][CB_.TIPO] !== 'REACTIVAR') {
-      return { success: false, error: 'Ya hay una solicitud pendiente para este registro.' };
-    }
+  const involucra = bajaPendienteInvolucra_(bajas, huella);
+  if (involucra === 'BAJA') return { success: false, error: 'Ya hay una solicitud pendiente para este registro.' };
+  if (involucra === 'CONSERVA' && hc !== huella) {
+    return { success: false, error: 'Este registro es el que se conserva en otra solicitud de duplicado pendiente. Resuélvela primero.' };
+  }
+  if (hc && hc !== huella && bajaPendienteInvolucra_(bajas, hc) === 'BAJA') {
+    return { success: false, error: 'El registro que quieres conservar tiene una baja pendiente. Resuélvela primero.' };
   }
 
   const papel = papelBajaCliente_(usuario);
@@ -1479,6 +1520,7 @@ function solicitarBajaCliente_(data, usuario) {
   if (papel === 'OPERACIONES') { fila[CB_.APR_OPS] = usuario; fila[CB_.FECHA_OPS] = ahora; }
   fila[CB_.ESTATUS] = 'PENDIENTE';
   fila[CB_.HUELLA] = huella;
+  fila[CB_.HUELLA_CONSERVA] = hc;
   const filaFinal = fila.map(textoSeguroSheet_);
   hoja.appendRow(filaFinal);
   registrarAuditoria_(usuario, 'SOLICITAR_BAJA_CLIENTE', fila[CB_.RFC] + ' | ' + fila[CB_.SUCURSAL], defMotivo.tipo, '', defMotivo.etiqueta + ': ' + detalle);
@@ -1505,6 +1547,9 @@ function solicitarReactivacionCliente_(data, usuario) {
   }
   if (!orig) return { success: false, error: 'Baja no encontrada.' };
   if (orig[CB_.ESTATUS] !== 'DESACTIVADO') return { success: false, error: 'Solo se puede reactivar un cliente desactivado.' };
+  if (sucursalActivaEnMaestro_(orig[CB_.RFC], orig[CB_.SUCURSAL], orig[CB_.RAZON])) {
+    return { success: false, error: 'Esta sucursal ya tiene un registro activo (se volvió a registrar). Usa ese registro; no hace falta reactivar.' };
+  }
 
   const papel = papelBajaCliente_(usuario);
   const ahora = fechaBaja_();
@@ -1587,6 +1632,10 @@ function resolverBajaCliente_(data, usuario) {
       s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
       return { success: false, error: 'La baja original ya no está desactivada; la solicitud se marcó como obsoleta.' };
     }
+    if (sucursalActivaEnMaestro_(s[CB_.RFC], s[CB_.SUCURSAL], s[CB_.RAZON])) {
+      s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+      return { success: false, error: 'Esta sucursal ya tiene un registro activo (se volvió a registrar); no se restauró el registro anterior para no tapar los datos vigentes. La solicitud se marcó como obsoleta.' };
+    }
     const filaOrig = deserializarFilaCliente_(bajas[io][CB_.REGISTRO]);
     sheetCl.getRange(sheetCl.getLastRow() + 1, 1, 1, COLUMNAS_CLIENTES_).setValues([filaOrig.map(textoSeguroSheet_)]);
     hoja.getRange(io + 1, CB_.ESTATUS + 1).setValue('REACTIVADO');
@@ -1602,6 +1651,11 @@ function resolverBajaCliente_(data, usuario) {
   if (fi === -1) {
     s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
     return { success: false, error: 'El registro cambió o ya no existe desde que se solicitó; la solicitud se marcó como obsoleta.' };
+  }
+  const hc = String(s[CB_.HUELLA_CONSERVA] || '').trim();
+  if (hc && !conservaSigueEnMaestro_(display, s[CB_.HUELLA], hc)) {
+    s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+    return { success: false, error: 'El registro que se iba a conservar ya no está en el maestro; para no quedarse sin ninguno, no se eliminó. La solicitud se marcó como obsoleta.' };
   }
   const abiertas = otsAbiertasCliente_(leerOrdenesParaBajas_(), display[fi][CL.RFC], display[fi][CL.SUCURSAL], display[fi][CL.RAZON_SOCIAL]);
   if (abiertas.length) {

@@ -548,6 +548,8 @@ Al crearse una solicitud, se avisa por correo a quien falte por aprobar. La pest
 - Un cliente dado de baja ya no aparece en búsquedas de SEAOT ni en los portales. Si vuelve a registrarse desde un portal, entra como registro nuevo.
 - La **carpeta de Drive no se toca**.
 - Cada fila se identifica por una huella de su contenido, no por su número de fila. Si el registro se edita después de solicitar la baja, la solicitud queda **OBSOLETA** y no borra nada.
+- **Duplicados:** el registro que se conserva no puede tener una baja pendiente, ni puede darse de baja mientras otra solicitud lo conserva (así nunca se borran los dos). Si al aplicar ya no está en el maestro, la solicitud queda **OBSOLETA** y no se elimina nada. Dos filas idénticas se pueden depurar: se elimina una y se conserva la otra.
+- **Reactivar** no procede si la sucursal ya tiene un registro activo (por ejemplo, el cliente se volvió a registrar desde un portal): se rechaza al solicitar y, si ocurre después, al aplicar, para no tapar los datos vigentes con los anteriores.
 - Todo queda en `AUDITORIA` (`SOLICITAR_BAJA_CLIENTE`, `APROBAR_BAJA_CLIENTE`, `RECHAZAR_BAJA_CLIENTE`, `DESACTIVAR_CLIENTE`, `ELIMINAR_CLIENTE`, `REACTIVAR_CLIENTE`).
 
 La búsqueda de la pestaña ignora acentos, puntuación y la forma societaria («S.A. de C.V.», «SC»…), y busca por razón social, sucursal o RFC con varias palabras.
@@ -651,7 +653,7 @@ Además del backend, el programa local EjecutivaEnvios escribe en esta hoja con 
 
 ### 4.5 Hoja CLIENTES_ELIMINADOS
 
-Se crea sola con la primera solicitud de baja (SEADB → Clientes). Guarda solicitudes y bajas aplicadas: ID, Fecha solicitud, Tipo (`DESACTIVAR`/`ELIMINAR`/`REACTIVAR`), Motivo, Detalle, RFC, Sucursal, Razón social, Se conserva (duplicado), Solicitó, Aprobó dirección, Fecha dirección, Aprobó operaciones, Fecha operaciones, Estatus (`PENDIENTE`, `DESACTIVADO`, `ELIMINADO`, `REACTIVADO`, `APLICADA`, `RECHAZADA`, `OBSOLETA`), Fecha aplicación, Rechazó, Baja reactivada (ID), Huella y Registro original (JSON con las 22 columnas). No se edita a mano salvo para restaurar un eliminado.
+Se crea sola con la primera solicitud de baja (SEADB → Clientes). Guarda solicitudes y bajas aplicadas: ID, Fecha solicitud, Tipo (`DESACTIVAR`/`ELIMINAR`/`REACTIVAR`), Motivo, Detalle, RFC, Sucursal, Razón social, Se conserva (duplicado), Solicitó, Aprobó dirección, Fecha dirección, Aprobó operaciones, Fecha operaciones, Estatus (`PENDIENTE`, `DESACTIVADO`, `ELIMINADO`, `REACTIVADO`, `APLICADA`, `RECHAZADA`, `OBSOLETA`), Fecha aplicación, Rechazó, Baja reactivada (ID), Huella, Registro original (JSON con las 22 columnas) y Huella conservada (en duplicados). No se edita a mano salvo para restaurar un eliminado.
 
 ---
 

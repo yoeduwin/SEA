@@ -146,8 +146,10 @@ test('flujo completo: otro usuario solicita (duplicado), dirección y operacione
 });
 
 test('desactivar y reactivar desde la pestaña (rechazo incluido)', async () => {
-  const g = backend(); const estado = { usuario: DIR }; const page = await abrir(g, estado);
-  const idx = (await filas(page)).findIndex(r => r[1] === 'Planta Sur' && r[3] === '02/11/2026');
+  const g = backend(); const estado = { usuario: DIR };
+  g.sheets.ORDENES_TRABAJO._data[1][11] = 'FINALIZADO'; // Planta Norte: única fila de su sucursal, sin OT abiertas
+  const page = await abrir(g, estado);
+  const idx = (await filas(page)).findIndex(r => r[1] === 'Planta Norte');
   await (await page.$$('#cli-tbody tr'))[idx].$('.cli-btn.baja').then(b => b.click());
   assert.match(await page.textContent('#cliBajaModal'), /cuenta como la aprobación de dirección/);
   await page.check('input[name=cliMotivo][value=CERRO]');

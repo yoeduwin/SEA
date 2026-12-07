@@ -155,7 +155,9 @@ test('si el registro se edita después de solicitar, la baja queda obsoleta y no
 
 test('reactivar: también con doble aprobación; devuelve la fila al maestro', () => {
   const e = escenario();
-  const s = e.solicitar({ huella: e.huella('Planta Sur', '02/11/2026'), motivo: 'CERRO', detalle: 'La planta cerró en octubre' });
+  e.g.sheets.ORDENES_TRABAJO._data[1][11] = 'FINALIZADO';
+  // Planta Norte: única fila de su sucursal (Planta Sur tiene un duplicado activo).
+  const s = e.solicitar({ huella: e.huella('Planta Norte'), motivo: 'CERRO', detalle: 'La planta cerró en octubre' });
   e.resolver(s.id, 'APROBAR', DIR); e.resolver(s.id, 'APROBAR', OPS);
   assert.equal(e.maestro().length, 2);
 
@@ -167,7 +169,7 @@ test('reactivar: también con doble aprobación; devuelve la fila al maestro', (
   assert.equal(e.maestro().length, 2);
   assert.equal(e.resolver(rx.id, 'APROBAR', DIR).estatus, 'APLICADA');
   assert.equal(e.maestro().length, 3);
-  assert.ok(e.maestro().includes('Planta Sur|02/11/2026'));
+  assert.ok(e.maestro().includes('Planta Norte|01/11/2026'));
   assert.equal(e.bajas()[0][14], 'REACTIVADO');
   assert.equal(e.listar().desactivados.length, 0);
 });
@@ -201,4 +203,66 @@ test('las acciones nuevas exigen sesión Google y módulo SEADB', () => {
     assert.equal(e.g.run(`AUTH_MODE.${a}`), 'GOOGLE', a);
     assert.equal(e.g.run(`ACTION_MODULE.${a}`), 'SEADB', a);
   }
+});
+
+// ── Hallazgos de la revisión de Codex (PR #133) ──────────────────────────────
+
+test('duplicados cruzados (A conserva B y B conserva A): la segunda se rechaza', () => {
+  const e = escenario();
+  const a = e.huella('Planta Sur', '02/11/2026'), b = e.huella('Planta Sur', '03/11/2026');
+  assert.equal(e.solicitar({ huella: a, motivo: 'DUPLICADO', detalle: 'Se registró dos veces', conserva_huella: b }).success, true);
+  const cruzada = e.solicitar({ huella: b, motivo: 'DUPLICADO', detalle: 'Se registró dos veces', conserva_huella: a });
+  assert.equal(cruzada.success, false); assert.match(cruzada.error, /pendiente/);
+  // Tampoco se puede dar de baja por otro motivo el registro que se conserva.
+  const otra = e.solicitar({ huella: b, motivo: 'CERRO', detalle: 'La planta cerró en octubre' });
+  assert.equal(otra.success, false); assert.match(otra.error, /se conserva/);
+});
+
+test('si el registro que se conserva desaparece antes de aplicar, no se elimina el duplicado', () => {
+  const e = escenario();
+  const s = e.solicitar({ huella: e.huella('Planta Sur', '03/11/2026'), motivo: 'DUPLICADO', detalle: 'Se registró dos veces',
+    conserva_huella: e.huella('Planta Sur', '02/11/2026') });
+  e.resolver(s.id, 'APROBAR', DIR);
+  e.g.sheets.CLIENTES_MAESTRO._data.splice(2, 1); // alguien borró a mano el que se conservaba
+  const r = e.resolver(s.id, 'APROBAR', OPS);
+  assert.equal(r.success, false); assert.match(r.error, /conservar/);
+  assert.equal(e.bajas()[0][14], 'OBSOLETA');
+  assert.ok(e.maestro().includes('Planta Sur|03/11/2026'), 'el duplicado sigue: no se quedó sin ninguno');
+});
+
+test('filas idénticas: se puede eliminar una conservando la otra (y no ambas)', () => {
+  const e = escenario();
+  const D = e.g.sheets.CLIENTES_MAESTRO._data;
+  D.push(D[2].slice()); // copia exacta de Planta Sur 02/11
+  const h = e.huella('Planta Sur', '02/11/2026');
+  assert.equal(e.listar().clientes.filter(c => c.huella === h).length, 2);
+  const s = e.solicitar({ huella: h, motivo: 'DUPLICADO', detalle: 'Fila repetida idéntica', conserva_huella: h });
+  assert.equal(s.success, true, s.error);
+  e.resolver(s.id, 'APROBAR', DIR);
+  assert.equal(e.resolver(s.id, 'APROBAR', OPS).estatus, 'ELIMINADO');
+  assert.equal(e.maestro().filter(x => x === 'Planta Sur|02/11/2026').length, 1, 'queda exactamente una');
+  // Con una sola fila, «conservar la misma» se rechaza.
+  assert.equal(e.solicitar({ huella: h, motivo: 'DUPLICADO', detalle: 'Fila repetida idéntica', conserva_huella: h }).success, false);
+});
+
+test('reactivar no tapa un registro nuevo de la misma sucursal (al solicitar ni al aplicar)', () => {
+  const e = escenario();
+  const D = e.g.sheets.CLIENTES_MAESTRO._data;
+  const s = e.solicitar({ huella: e.huella('Planta Sur', '02/11/2026'), motivo: 'CERRO', detalle: 'La planta cerró en octubre' });
+  e.resolver(s.id, 'APROBAR', DIR); e.resolver(s.id, 'APROBAR', OPS);
+  // Quitar el otro registro de Planta Sur para que la sucursal quede sin activos.
+  const s2 = e.solicitar({ huella: e.huella('Planta Sur', '03/11/2026'), motivo: 'ERROR', detalle: 'Se capturó con datos de prueba' });
+  e.resolver(s2.id, 'APROBAR', DIR); e.resolver(s2.id, 'APROBAR', OPS);
+  assert.equal(e.maestro().length, 1);
+  // Se solicita la reactivación y, antes de aprobarse, el cliente se registra de nuevo en el portal.
+  const rx = e.g.ctx.solicitarReactivacionCliente_({ id_baja: s.id, detalle: 'Reabrió la planta', _skipEmail: true }, OTRO);
+  assert.equal(rx.success, true, rx.error);
+  const nuevo = D[1].slice(); nuevo[2] = 'Planta Sur'; nuevo[0] = '05/12/2026'; nuevo[8] = 'nuevo@cliente-demo.com'; D.push(nuevo);
+  e.resolver(rx.id, 'APROBAR', DIR);
+  const r = e.resolver(rx.id, 'APROBAR', OPS);
+  assert.equal(r.success, false); assert.match(r.error, /registro activo/);
+  assert.deepEqual(e.maestro(), ['Planta Norte|01/11/2026', 'Planta Sur|05/12/2026'], 'no se restauró el viejo');
+  // Y una nueva solicitud se rechaza desde el inicio.
+  const rx2 = e.g.ctx.solicitarReactivacionCliente_({ id_baja: s.id, detalle: 'Reabrió la planta', _skipEmail: true }, OTRO);
+  assert.equal(rx2.success, false); assert.match(rx2.error, /registro activo/);
 });
