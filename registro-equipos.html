@@ -238,6 +238,12 @@
             white-space: nowrap;
         }
         
+        /* Componente que el equipo no tiene: atenuado, tachado y con «N/A»
+           (una casilla vacía se leería como falla). */
+        .checkbox-item.no-aplica { opacity: 0.45; }
+        .checkbox-item.no-aplica label { text-decoration: line-through; }
+        .checkbox-item .na-tag { font-weight: bold; text-decoration: none; }
+
         .checkbox-item input[type="checkbox"] {
             width: 8px;
             height: 8px;
@@ -647,6 +653,63 @@
             'EA-DO11-03': 'EA-DO11-03'
         };
         
+        // Perfil de cada equipo (relación "Actividad 021226"): componentes que se
+        // verifican al salir, accesorios y baterías (van en Observaciones del estado).
+        // Orden de componentes = orden de las casillas de la fila.
+        const COMPONENTES_FILA = ['botones', 'perillas', 'pantalla', 'cables', 'terminales', 'tapas'];
+        const PERFILES_EQUIPO = {
+            'EA-LX25-12': { comp: ['botones', 'pantalla', 'cables', 'terminales'], acc: 'Estuche, partes para extensión y cable', bat: 'Baterías: 2 × 1.5 V' },
+            'EA-SO11-01': { comp: ['botones', 'pantalla', 'terminales'], acc: 'Estuche, tripié y pantalla contra viento', bat: 'Baterías: 4 × 1.5 V AAA Energizer' },
+            'EA-CA11-02': { comp: ['botones'], acc: 'Estuche (compartido con sonómetro)', bat: 'Baterías: 2 × 1.5 V AAA' },
+            'EA-AN15-04': { comp: ['botones', 'tapas', 'pantalla'], acc: 'Estuche de piel', bat: 'Baterías: 2 × 1.5 V AAA' },
+            'EA-MT15-05': { comp: ['botones', 'pantalla', 'cables', 'terminales'], acc: 'Estuche, cubre bulbos, cople de conexión y agua destilada', bat: 'Batería: 1 pila de 9 V' },
+            'EA-TL15-06': { comp: [], acc: 'Estuche', bat: 'Baterías: no aplica' },
+            'EA-TL15-07': { comp: [], acc: 'Estuche', bat: 'Baterías: no aplica' },
+            'EA-TK22-08': { comp: ['botones', 'perillas', 'pantalla', 'cables', 'terminales', 'tapas'], acc: '3 rollos de cable (rojo, verde, amarillo), 4 picas y martillo', bat: 'Baterías: 8 × 1.5 V AA' },
+            'EA-CV24-09': { comp: ['botones', 'terminales'], acc: 'Estuche y funda', bat: 'Baterías: 2 × 1.5 V' },
+            'EA-TV24-10': { comp: ['botones', 'cables', 'terminales'], acc: 'Estuche, accesorio cuerpo completo (plato), accesorio mano-brazo y tablet', bat: 'Batería integrada recargable' },
+            'EA-HG22-11': { comp: ['pantalla'], acc: 'Caja de cartón', bat: 'Baterías: 1 × 1.5 V AAA' },
+            'EA-DR22-13': { comp: ['perillas'], acc: 'Sin accesorios', bat: 'Baterías: no aplica' },
+            'EA-TD15-14': { comp: ['botones', 'pantalla'], acc: 'Estuche', bat: 'Batería: 1 pieza' },
+            'EA-MO22-15': { comp: ['botones', 'pantalla', 'perillas', 'terminales'], acc: 'Estuche y dos cables', bat: 'Baterías: 2 × 1.5 V AA' },
+            'EA-DO11-03': { comp: ['botones', 'pantalla', 'cables', 'terminales'], acc: 'Estuche (compartido con sonómetro), cable con micrófono y pantalla contra viento', bat: 'Batería: 1 pila de 9 V' }
+        };
+
+        // Marca un componente como "no aplica" (o lo restaura) en una casilla de la fila.
+        function marcarNoAplica(item, noAplica) {
+            item.classList.toggle('no-aplica', noAplica);
+            let tag = item.querySelector('.na-tag');
+            if (noAplica && !tag) {
+                tag = document.createElement('span');
+                tag.className = 'na-tag';
+                tag.textContent = 'N/A';
+                item.appendChild(tag);
+            } else if (!noAplica && tag) {
+                tag.remove();
+            }
+        }
+
+        // Aplica el perfil del equipo a su fila. Sin equipo (o sin perfil) la fila
+        // vuelve a ser genérica: las 6 casillas disponibles y marcadas, textos vacíos.
+        function aplicarPerfilEquipo(fila, clave) {
+            const perfil = PERFILES_EQUIPO[clave] || null;
+            const celdas = fila.querySelectorAll(':scope > td');
+            const salida = celdas[3].querySelectorAll('.checkbox-item');
+            const regreso = celdas[5].querySelectorAll('.checkbox-item');
+            COMPONENTES_FILA.forEach(function (comp, k) {
+                const aplica = !perfil || perfil.comp.indexOf(comp) !== -1;
+                if (salida[k]) {
+                    const cb = salida[k].querySelector('input[type="checkbox"]');
+                    cb.checked = aplica;
+                    cb.disabled = !aplica;
+                    marcarNoAplica(salida[k], !aplica);
+                }
+                if (regreso[k]) marcarNoAplica(regreso[k], !aplica); // se llena a mano
+            });
+            celdas[3].querySelector('textarea').value = perfil ? perfil.bat : '';
+            celdas[4].querySelector('textarea').value = perfil ? perfil.acc : '';
+        }
+
         // Grupos de equipos que salen juntos: al elegir cualquier miembro de un grupo
         // se agregan como filas nuevas los miembros que falten (sin duplicar).
         const GRUPOS_EQUIPOS = [
@@ -667,6 +730,7 @@
             const inputInventario = fila.querySelector('.inventario-input');
             const clave = selectElement.value;
             inputInventario.value = (clave && equiposInventario[clave]) ? equiposInventario[clave] : '';
+            aplicarPerfilEquipo(fila, clave);
         }
 
         // Se dispara al cambiar un equipo (interacción del usuario): autollena inventario y
@@ -934,11 +998,11 @@
     // NOM-081 (ruido ambiental) usa el mismo sonómetro + calibrador que NOM-011;
     // SEAOT la añade a toda OT de serie estándar, así que también debe mapearse.
     var NOM_EQUIPOS = {
-      '11': ['EA-SO11-01'], // ruido (ocupacional)
+      '11': ['EA-SO11-01', 'EA-DO11-03'], // ruido (ocupacional): + dosímetro
       '81': ['EA-SO11-01'], // ruido ambiental (NOM-081): sonómetro + calibrador
       '24': ['EA-CV24-09'], // vibraciones
       '25': ['EA-LX25-12'], // iluminación
-      '15': ['EA-MT15-05'], // condiciones térmicas
+      '15': ['EA-MT15-05', 'EA-AN15-04', 'EA-TL15-06', 'EA-TD15-14'], // condiciones térmicas (el TL15-07 se agrega a mano)
       '22': ['EA-TK22-08']  // resistencia a tierras
     };
 
