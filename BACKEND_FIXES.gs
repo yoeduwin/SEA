@@ -284,6 +284,10 @@ const AUTH_MODE = {
   updateEstatusInforme:   'GOOGLE',
   getRenovaciones:        'GOOGLE',
   getInformesEnviados:    'GOOGLE',   // SEADB: Informes y Renovaciones (antes CSV público)
+  listarClientesBajas:    'GOOGLE',   // SEADB → Clientes: maestro + solicitudes de baja
+  solicitarBajaCliente:   'GOOGLE',   // SEADB → Clientes: desactivar/eliminar (requiere dirección + operaciones)
+  solicitarReactivacionCliente: 'GOOGLE',
+  resolverBajaCliente:    'GOOGLE',   // SEADB → Clientes: aprobar/rechazar (solo dirección u operaciones)
   // ── Requiere reCAPTCHA (portales públicos de registro de clientes) ────────
   // PAIC.html y SEAPD.html son portales donde los CLIENTES se registran
   registrarCliente:       'RECAPTCHA',
@@ -294,6 +298,10 @@ const AUTH_MODE = {
 
 // Mapeo acción → módulo (para verificar acceso por columna en la hoja)
 const ACTION_MODULE = {
+  listarClientesBajas:    'SEADB',
+  solicitarBajaCliente:   'SEADB',
+  solicitarReactivacionCliente: 'SEADB',
+  resolverBajaCliente:    'SEADB',
   getTablero:             'SEADB',
   getTableroInf:          'SEAINF',
   updateEstatus:          'SEADB',
@@ -760,6 +768,10 @@ function doPost(e) {
       case 'updateRespInf': return output_(updateResponsableInformeSafe_(data, _usuario));
       case 'getRenovaciones': return output_(getRenovaciones());
       case 'getInformesEnviados': return output_(getInformesEnviados_());
+      case 'listarClientesBajas': return output_(listarClientesBajas_(_usuario));
+      case 'solicitarBajaCliente': return output_(solicitarBajaCliente_(data, _usuario));
+      case 'solicitarReactivacionCliente': return output_(solicitarReactivacionCliente_(data, _usuario));
+      case 'resolverBajaCliente': return output_(resolverBajaCliente_(data, _usuario));
       default: return output_({ success: false, error: 'Acción POST no reconocida.' });
     }
   } catch (err) {
@@ -1233,6 +1245,481 @@ function marcarCambioResuelto_(sheetCambios, filaIdx, estatus, usuario) {
 }
 
 // =========================================================================
+// BAJAS DE CLIENTES — desactivar / eliminar con doble aprobación (SEADB → Clientes)
+// =========================================================================
+// Motivos:
+//   CERRO     → DESACTIVAR (el cliente cerró; se puede reactivar)
+//   ERROR     → ELIMINAR   (registro capturado con error que no se puede corregir)
+//   DUPLICADO → ELIMINAR   (se indica cuál registro se conserva)
+// Toda baja (y toda reactivación) necesita la aprobación de DIRECCIÓN y la de
+// OPERACIONES, dos cuentas distintas. Si quien solicita es una de ellas, su
+// solicitud cuenta como su aprobación. Cualquiera de las dos puede rechazar.
+//
+// CLIENTES_MAESTRO conserva sus 22 columnas: al aplicarse la baja, la fila sale
+// del maestro y queda completa en CLIENTES_ELIMINADOS (registro + quién/cuándo),
+// de donde la reactivación la devuelve. La carpeta de Drive no se toca.
+// Las filas se identifican por una huella de su contenido (no por número de
+// fila), así una edición o un movimiento en la hoja no hace borrar otra fila.
+//
+// Cuentas aprobadoras: Script Properties SEA_APROBADOR_DIRECCION y
+// SEA_APROBADOR_OPERACIONES; si no existen, se usan las de abajo.
+const BAJAS_CLIENTE_ = {
+  SHEET: 'CLIENTES_ELIMINADOS',
+  APROBADOR_DIRECCION:   'eduwin.ejecutiva@gmail.com',
+  APROBADOR_OPERACIONES: 'operaciones.ejecutivamx@gmail.com',
+  MOTIVOS: {
+    CERRO:     { tipo: 'DESACTIVAR', etiqueta: 'Cerró operaciones' },
+    ERROR:     { tipo: 'ELIMINAR',   etiqueta: 'Registro erróneo' },
+    DUPLICADO: { tipo: 'ELIMINAR',   etiqueta: 'Duplicado' }
+  },
+  MIN_DETALLE: 10
+};
+const BAJAS_HEADERS_ = ['ID', 'Fecha solicitud', 'Tipo', 'Motivo', 'Detalle', 'RFC', 'Sucursal', 'Razón social',
+  'Se conserva (duplicado)', 'Solicitó', 'Aprobó dirección', 'Fecha dirección', 'Aprobó operaciones',
+  'Fecha operaciones', 'Estatus', 'Fecha aplicación', 'Rechazó', 'Baja reactivada (ID)', 'Huella', 'Registro original (JSON)',
+  'Huella conservada'];
+const CB_ = { ID: 0, FECHA: 1, TIPO: 2, MOTIVO: 3, DETALLE: 4, RFC: 5, SUCURSAL: 6, RAZON: 7, CONSERVA: 8,
+  SOLICITO: 9, APR_DIR: 10, FECHA_DIR: 11, APR_OPS: 12, FECHA_OPS: 13, ESTATUS: 14, FECHA_APLICA: 15,
+  RECHAZO: 16, REF_BAJA: 17, HUELLA: 18, REGISTRO: 19, HUELLA_CONSERVA: 20 };
+
+function aprobadoresBajaCliente_() {
+  const props = PropertiesService.getScriptProperties();
+  const leer = (k, def) => String(props.getProperty(k) || def).toLowerCase().trim();
+  return {
+    direccion:   leer('SEA_APROBADOR_DIRECCION',   BAJAS_CLIENTE_.APROBADOR_DIRECCION),
+    operaciones: leer('SEA_APROBADOR_OPERACIONES', BAJAS_CLIENTE_.APROBADOR_OPERACIONES)
+  };
+}
+
+// 'DIRECCION' | 'OPERACIONES' | '' según la cuenta.
+function papelBajaCliente_(usuario) {
+  const u = String(usuario || '').toLowerCase().trim();
+  const ap = aprobadoresBajaCliente_();
+  if (u && u === ap.direccion) return 'DIRECCION';
+  if (u && u === ap.operaciones) return 'OPERACIONES';
+  return '';
+}
+
+function hojaBajasCliente_() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  let sheet = ss.getSheetByName(BAJAS_CLIENTE_.SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(BAJAS_CLIENTE_.SHEET);
+    sheet.appendRow(BAJAS_HEADERS_);
+    sheet.getRange(1, 1, 1, BAJAS_HEADERS_.length).setFontWeight('bold').setBackground('#7f1d1d').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function fechaBaja_() {
+  return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss');
+}
+
+// Huella del contenido visible de una fila del maestro (22 columnas).
+function huellaFilaCliente_(filaDisplay) {
+  const fila = [];
+  for (let c = 0; c < COLUMNAS_CLIENTES_; c++) fila.push(String(filaDisplay[c] == null ? '' : filaDisplay[c]).trim());
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(fila));
+  return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+
+// Fila 0-based del maestro con esa huella, o -1.
+function buscarFilaPorHuella_(display, huella) {
+  for (let i = 1; i < display.length; i++) {
+    if (huellaFilaCliente_(display[i]) === huella) return i;
+  }
+  return -1;
+}
+
+// Cuántas filas del maestro tienen esa huella (dos filas idénticas comparten huella).
+function contarFilasPorHuella_(display, huella) {
+  let n = 0;
+  for (let i = 1; i < display.length; i++) if (huellaFilaCliente_(display[i]) === huella) n++;
+  return n;
+}
+
+// ¿El registro que se conserva en un duplicado sigue en el maestro? Si es una
+// fila idéntica a la que se elimina, deben existir al menos dos.
+function conservaSigueEnMaestro_(display, huella, huellaConserva) {
+  const n = contarFilasPorHuella_(display, huellaConserva);
+  return huellaConserva === huella ? n >= 2 : n >= 1;
+}
+
+// Pendientes (desactivar/eliminar) que dan de baja esa huella o la conservan.
+function bajaPendienteInvolucra_(bajas, huella) {
+  for (let i = 1; i < bajas.length; i++) {
+    const b = bajas[i];
+    if (b[CB_.ESTATUS] !== 'PENDIENTE' || b[CB_.TIPO] === 'REACTIVAR') continue;
+    if (b[CB_.HUELLA] === huella) return 'BAJA';
+    if (b[CB_.HUELLA_CONSERVA] === huella) return 'CONSERVA';
+  }
+  return '';
+}
+
+// ¿Ya hay un registro activo de esa sucursal (p. ej. se volvió a registrar desde un portal)?
+function sucursalActivaEnMaestro_(rfc, sucursal, razonSocial) {
+  const datos = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_CLIENTES).getDataRange().getValues();
+  return buscarFilaClienteExistente_(datos, String(rfc || '').toUpperCase().trim() || 'SIN_RFC', sucursal, razonSocial) !== -1;
+}
+
+// ¿Esta sucursal fue dada de baja (desactivada o eliminada) y no tiene ningún
+// registro activo? Lo usa fase2_RegistrarOT: un formulario de SEAOT abierto
+// antes de aprobarse la baja no debe poder registrarle una OT nueva.
+// Los clientes históricos que nunca estuvieron en el maestro no se afectan:
+// solo cuenta una baja aplicada en CLIENTES_ELIMINADOS.
+// @returns {string} estatus de la baja ('DESACTIVADO' | 'ELIMINADO') o ''.
+function sucursalDadaDeBaja_(rfc, sucursal, razonSocial) {
+  const hoja = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(BAJAS_CLIENTE_.SHEET);
+  if (!hoja) return '';
+  const r = String(rfc || '').toUpperCase().trim();
+  const sinRfc = !r || r === 'SIN_RFC';
+  const razon = normalizarValorCliente_(razonSocial);
+  const bajas = hoja.getDataRange().getDisplayValues();
+  let estatus = '';
+  for (let i = 1; i < bajas.length; i++) {
+    const b = bajas[i];
+    if (['DESACTIVADO', 'ELIMINADO'].indexOf(b[CB_.ESTATUS]) === -1) continue;
+    if (String(b[CB_.RFC]).toUpperCase().trim() !== (sinRfc ? 'SIN_RFC' : r) && !(sinRfc && !String(b[CB_.RFC]).trim())) continue;
+    if (sinRfc && normalizarValorCliente_(b[CB_.RAZON]) !== razon) continue;
+    if (!mismaSucursal_(b[CB_.SUCURSAL], sucursal)) continue;
+    estatus = b[CB_.ESTATUS];
+    break;
+  }
+  if (!estatus) return '';
+  return sucursalActivaEnMaestro_(rfc, sucursal, razonSocial) ? '' : estatus;
+}
+
+// Registro original con fechas marcadas, para restaurarlo tal cual.
+function serializarFilaCliente_(fila) {
+  return JSON.stringify(fila.slice(0, COLUMNAS_CLIENTES_).map(v =>
+    (v instanceof Date) ? { $fecha: v.toISOString() } : v));
+}
+function deserializarFilaCliente_(json) {
+  const fila = JSON.parse(json).map(v => (v && typeof v === 'object' && v.$fecha) ? new Date(v.$fecha) : v);
+  while (fila.length < COLUMNAS_CLIENTES_) fila.push('');
+  return fila;
+}
+
+// OTs no cerradas de un cliente/sucursal (folios).
+function otsAbiertasCliente_(ordenes, rfc, sucursal, razonSocial) {
+  const r = String(rfc || '').toUpperCase().trim();
+  const sinRfc = !r || r === 'SIN_RFC';
+  const razon = normalizarValorCliente_(razonSocial);
+  const abiertas = [];
+  for (let i = 1; i < ordenes.length; i++) {
+    const o = ordenes[i];
+    if (sinRfc) {
+      if (normalizarValorCliente_(o[CO.CLIENTE]) !== razon) continue;
+    } else if (String(o[CO.RFC]).toUpperCase().trim() !== r) continue;
+    if (!mismaSucursal_(o[CO.SUCURSAL], sucursal)) continue;
+    const est = String(o[CO.ESTATUS_EXTERNO] || '').toUpperCase().trim();
+    if (ESTATUS_CERRADOS_GESTION_.indexOf(est) !== -1) continue;
+    abiertas.push(String(o[CO.OT]));
+  }
+  return abiertas;
+}
+
+function leerOrdenesParaBajas_() {
+  const sheet = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_OT);
+  return sheet ? sheet.getDataRange().getDisplayValues() : [[]];
+}
+
+function solicitudBajaDesdeFila_(r) {
+  return {
+    id: r[CB_.ID], fecha: r[CB_.FECHA], tipo: r[CB_.TIPO], motivo: r[CB_.MOTIVO], detalle: r[CB_.DETALLE],
+    rfc: r[CB_.RFC], sucursal: r[CB_.SUCURSAL], razon_social: r[CB_.RAZON], conserva: r[CB_.CONSERVA],
+    solicito: r[CB_.SOLICITO], aprobo_direccion: r[CB_.APR_DIR], fecha_direccion: r[CB_.FECHA_DIR],
+    aprobo_operaciones: r[CB_.APR_OPS], fecha_operaciones: r[CB_.FECHA_OPS], estatus: r[CB_.ESTATUS],
+    fecha_aplicacion: r[CB_.FECHA_APLICA], rechazo: r[CB_.RECHAZO], ref_baja: r[CB_.REF_BAJA], huella: r[CB_.HUELLA]
+  };
+}
+
+// Lista para la pestaña Clientes: maestro activo + solicitudes + desactivados.
+function listarClientesBajas_(usuario) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const display = ss.getSheetByName(CONFIG.SHEET_CLIENTES).getDataRange().getDisplayValues();
+  const ordenes = leerOrdenesParaBajas_();
+  const hojaBajas = ss.getSheetByName(BAJAS_CLIENTE_.SHEET);
+  const bajas = hojaBajas ? hojaBajas.getDataRange().getDisplayValues().slice(1).map(solicitudBajaDesdeFila_) : [];
+  const pendientesPorHuella = {};
+  bajas.forEach(b => { if (b.estatus === 'PENDIENTE' && b.tipo !== 'REACTIVAR') pendientesPorHuella[b.huella] = b.id; });
+
+  const clientes = [];
+  for (let i = 1; i < display.length; i++) {
+    const f = display[i];
+    if (!String(f[CL.RAZON_SOCIAL] || '').trim() && !String(f[CL.RFC] || '').trim()) continue;
+    const huella = huellaFilaCliente_(f);
+    let totalOts = 0;
+    const r = String(f[CL.RFC] || '').toUpperCase().trim();
+    for (let k = 1; k < ordenes.length; k++) {
+      if (String(ordenes[k][CO.RFC]).toUpperCase().trim() === r && mismaSucursal_(ordenes[k][CO.SUCURSAL], f[CL.SUCURSAL])) totalOts++;
+    }
+    clientes.push({
+      huella: huella, fecha_registro: f[CL.FECHA_REGISTRO], razon_social: f[CL.RAZON_SOCIAL],
+      sucursal: String(f[CL.SUCURSAL] || '').trim() || 'Matriz', rfc: f[CL.RFC], correo: f[CL.CORREO],
+      telefono: f[CL.TELEFONO], link_drive: f[CL.LINK_DRIVE],
+      ots_abiertas: otsAbiertasCliente_(ordenes, f[CL.RFC], f[CL.SUCURSAL], f[CL.RAZON_SOCIAL]),
+      total_ots: totalOts, solicitud_pendiente: pendientesPorHuella[huella] || ''
+    });
+  }
+  const pendientes = bajas.filter(b => b.estatus === 'PENDIENTE');
+  const reactivacionPendiente = {};
+  pendientes.forEach(b => { if (b.tipo === 'REACTIVAR') reactivacionPendiente[b.ref_baja] = b.id; });
+  const desactivados = bajas.filter(b => b.estatus === 'DESACTIVADO')
+    .map(b => Object.assign(b, { reactivacion_pendiente: reactivacionPendiente[b.id] || '' }));
+  return {
+    success: true,
+    yo: { email: usuario, papel: papelBajaCliente_(usuario) },
+    clientes: clientes, pendientes: pendientes, desactivados: desactivados,
+    historial: bajas.filter(b => b.estatus !== 'PENDIENTE' && b.estatus !== 'DESACTIVADO').slice(-50).reverse()
+  };
+}
+
+// Aviso por correo a quien falte por aprobar (no bloquea si falla).
+function notificarBajaCliente_(solicitud, faltan) {
+  if (!faltan.length) return;
+  const ap = aprobadoresBajaCliente_();
+  const para = faltan.map(p => p === 'DIRECCION' ? ap.direccion : ap.operaciones).join(',');
+  const accion = solicitud.tipo === 'REACTIVAR' ? 'reactivar' : (solicitud.tipo === 'DESACTIVAR' ? 'desactivar' : 'eliminar');
+  try {
+    GmailApp.sendEmail(para,
+      `Aprobación pendiente: ${accion} cliente · ${solicitud.rfc || 'SIN RFC'}`,
+      `${solicitud.solicito} solicitó ${accion} el cliente ${solicitud.razon_social} / ${solicitud.sucursal} (RFC ${solicitud.rfc || '-'}).\n` +
+      `Motivo: ${solicitud.motivo}${solicitud.conserva ? ' (se conserva: ' + solicitud.conserva + ')' : ''}\n` +
+      `Detalle: ${solicitud.detalle}\n\n` +
+      `Revísela en el Panel de Control (SEADB) → pestaña "Clientes". Se aplica cuando aprueban dirección y operaciones.`,
+      { name: CONFIG.COMPANY_NAME });
+  } catch (e) { Logger.log('notificarBajaCliente_: ' + e.message); }
+}
+
+function faltanAprobaciones_(fila) {
+  const faltan = [];
+  if (!String(fila[CB_.APR_DIR] || '').trim()) faltan.push('DIRECCION');
+  if (!String(fila[CB_.APR_OPS] || '').trim()) faltan.push('OPERACIONES');
+  return faltan;
+}
+
+// Solicita desactivar o eliminar un cliente/sucursal.
+// data: { huella, motivo: CERRO|ERROR|DUPLICADO, detalle, conserva_huella? }
+function solicitarBajaCliente_(data, usuario) {
+  data = data || {};
+  const motivo = String(data.motivo || '').toUpperCase().trim();
+  const defMotivo = BAJAS_CLIENTE_.MOTIVOS[motivo];
+  if (!defMotivo) return { success: false, error: 'Motivo inválido: elige cerró operaciones, registro erróneo o duplicado.' };
+  const detalle = String(data.detalle || '').trim();
+  if (detalle.length < BAJAS_CLIENTE_.MIN_DETALLE) {
+    return { success: false, error: 'Describe el motivo con al menos ' + BAJAS_CLIENTE_.MIN_DETALLE + ' caracteres.' };
+  }
+  const huella = String(data.huella || '').trim();
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const display = ss.getSheetByName(CONFIG.SHEET_CLIENTES).getDataRange().getDisplayValues();
+  const idx = huella ? buscarFilaPorHuella_(display, huella) : -1;
+  if (idx === -1) return { success: false, error: 'El registro cambió o ya no existe. Actualiza la lista e inténtalo de nuevo.' };
+  const f = display[idx];
+
+  let conserva = '';
+  let hc = '';
+  if (motivo === 'DUPLICADO') {
+    hc = String(data.conserva_huella || '').trim();
+    if (!hc) return { success: false, error: 'Indica cuál registro se conserva (distinto al que se elimina).' };
+    // Misma huella = filas idénticas: solo vale si de verdad hay dos.
+    if (!conservaSigueEnMaestro_(display, huella, hc)) {
+      return { success: false, error: hc === huella
+        ? 'Indica cuál registro se conserva (distinto al que se elimina).'
+        : 'El registro que se conserva cambió o ya no existe. Actualiza la lista.' };
+    }
+    const ic = buscarFilaPorHuella_(display, hc);
+    const c = display[ic];
+    conserva = `${c[CL.RAZON_SOCIAL]} / ${String(c[CL.SUCURSAL] || '').trim() || 'Matriz'} (RFC ${c[CL.RFC] || '-'}, registrado ${c[CL.FECHA_REGISTRO] || '-'})`;
+  }
+
+  const abiertas = otsAbiertasCliente_(leerOrdenesParaBajas_(), f[CL.RFC], f[CL.SUCURSAL], f[CL.RAZON_SOCIAL]);
+  if (abiertas.length) {
+    return { success: false, error: 'No se puede dar de baja: tiene OT abiertas (' + abiertas.join(', ') + '). Ciérralas o cancélalas primero.' };
+  }
+
+  const hoja = hojaBajasCliente_();
+  const bajas = hoja.getDataRange().getDisplayValues();
+  const involucra = bajaPendienteInvolucra_(bajas, huella);
+  if (involucra === 'BAJA') return { success: false, error: 'Ya hay una solicitud pendiente para este registro.' };
+  if (involucra === 'CONSERVA' && hc !== huella) {
+    return { success: false, error: 'Este registro es el que se conserva en otra solicitud de duplicado pendiente. Resuélvela primero.' };
+  }
+  if (hc && hc !== huella && bajaPendienteInvolucra_(bajas, hc) === 'BAJA') {
+    return { success: false, error: 'El registro que quieres conservar tiene una baja pendiente. Resuélvela primero.' };
+  }
+
+  const papel = papelBajaCliente_(usuario);
+  const ahora = fechaBaja_();
+  const fila = new Array(BAJAS_HEADERS_.length).fill('');
+  fila[CB_.ID] = Utilities.getUuid();
+  fila[CB_.FECHA] = ahora;
+  fila[CB_.TIPO] = defMotivo.tipo;
+  fila[CB_.MOTIVO] = defMotivo.etiqueta;
+  fila[CB_.DETALLE] = detalle;
+  fila[CB_.RFC] = f[CL.RFC];
+  fila[CB_.SUCURSAL] = String(f[CL.SUCURSAL] || '').trim() || 'Matriz';
+  fila[CB_.RAZON] = f[CL.RAZON_SOCIAL];
+  fila[CB_.CONSERVA] = conserva;
+  fila[CB_.SOLICITO] = usuario || 'desconocido';
+  if (papel === 'DIRECCION') { fila[CB_.APR_DIR] = usuario; fila[CB_.FECHA_DIR] = ahora; }
+  if (papel === 'OPERACIONES') { fila[CB_.APR_OPS] = usuario; fila[CB_.FECHA_OPS] = ahora; }
+  fila[CB_.ESTATUS] = 'PENDIENTE';
+  fila[CB_.HUELLA] = huella;
+  fila[CB_.HUELLA_CONSERVA] = hc;
+  const filaFinal = fila.map(textoSeguroSheet_);
+  hoja.appendRow(filaFinal);
+  registrarAuditoria_(usuario, 'SOLICITAR_BAJA_CLIENTE', fila[CB_.RFC] + ' | ' + fila[CB_.SUCURSAL], defMotivo.tipo, '', defMotivo.etiqueta + ': ' + detalle);
+  if (!data._skipEmail) notificarBajaCliente_(solicitudBajaDesdeFila_(filaFinal), faltanAprobaciones_(filaFinal));
+  return { success: true, id: fila[CB_.ID], faltan: faltanAprobaciones_(filaFinal) };
+}
+
+// Solicita reactivar un cliente desactivado. data: { id_baja, detalle }
+function solicitarReactivacionCliente_(data, usuario) {
+  data = data || {};
+  const idBaja = String(data.id_baja || '').trim();
+  const detalle = String(data.detalle || '').trim();
+  if (detalle.length < BAJAS_CLIENTE_.MIN_DETALLE) {
+    return { success: false, error: 'Describe el motivo con al menos ' + BAJAS_CLIENTE_.MIN_DETALLE + ' caracteres.' };
+  }
+  const hoja = hojaBajasCliente_();
+  const bajas = hoja.getDataRange().getDisplayValues();
+  let orig = null;
+  for (let i = 1; i < bajas.length; i++) {
+    if (bajas[i][CB_.ID] === idBaja) orig = bajas[i];
+    if (bajas[i][CB_.ESTATUS] === 'PENDIENTE' && bajas[i][CB_.TIPO] === 'REACTIVAR' && bajas[i][CB_.REF_BAJA] === idBaja) {
+      return { success: false, error: 'Ya hay una reactivación pendiente para este cliente.' };
+    }
+  }
+  if (!orig) return { success: false, error: 'Baja no encontrada.' };
+  if (orig[CB_.ESTATUS] !== 'DESACTIVADO') return { success: false, error: 'Solo se puede reactivar un cliente desactivado.' };
+  if (sucursalActivaEnMaestro_(orig[CB_.RFC], orig[CB_.SUCURSAL], orig[CB_.RAZON])) {
+    return { success: false, error: 'Esta sucursal ya tiene un registro activo (se volvió a registrar). Usa ese registro; no hace falta reactivar.' };
+  }
+
+  const papel = papelBajaCliente_(usuario);
+  const ahora = fechaBaja_();
+  const fila = new Array(BAJAS_HEADERS_.length).fill('');
+  fila[CB_.ID] = Utilities.getUuid();
+  fila[CB_.FECHA] = ahora;
+  fila[CB_.TIPO] = 'REACTIVAR';
+  fila[CB_.MOTIVO] = 'Reactivación';
+  fila[CB_.DETALLE] = detalle;
+  fila[CB_.RFC] = orig[CB_.RFC];
+  fila[CB_.SUCURSAL] = orig[CB_.SUCURSAL];
+  fila[CB_.RAZON] = orig[CB_.RAZON];
+  fila[CB_.SOLICITO] = usuario || 'desconocido';
+  if (papel === 'DIRECCION') { fila[CB_.APR_DIR] = usuario; fila[CB_.FECHA_DIR] = ahora; }
+  if (papel === 'OPERACIONES') { fila[CB_.APR_OPS] = usuario; fila[CB_.FECHA_OPS] = ahora; }
+  fila[CB_.ESTATUS] = 'PENDIENTE';
+  fila[CB_.REF_BAJA] = idBaja;
+  const filaFinal = fila.map(textoSeguroSheet_);
+  hoja.appendRow(filaFinal);
+  registrarAuditoria_(usuario, 'SOLICITAR_REACTIVAR_CLIENTE', fila[CB_.RFC] + ' | ' + fila[CB_.SUCURSAL], 'REACTIVAR', '', detalle);
+  if (!data._skipEmail) notificarBajaCliente_(solicitudBajaDesdeFila_(filaFinal), faltanAprobaciones_(filaFinal));
+  return { success: true, id: fila[CB_.ID], faltan: faltanAprobaciones_(filaFinal) };
+}
+
+// Aprueba o rechaza una solicitud. Solo dirección u operaciones.
+// data: { id, decision: APROBAR|RECHAZAR }
+function resolverBajaCliente_(data, usuario) {
+  data = data || {};
+  const id = String(data.id || '').trim();
+  const decision = String(data.decision || '').toUpperCase().trim();
+  if (!id || ['APROBAR', 'RECHAZAR'].indexOf(decision) === -1) {
+    return { success: false, error: 'Solicitud inválida: se requiere id y decisión APROBAR o RECHAZAR.' };
+  }
+  const papel = papelBajaCliente_(usuario);
+  if (!papel) return { success: false, error: 'Solo dirección u operaciones pueden aprobar o rechazar bajas de clientes.' };
+
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const hoja = hojaBajasCliente_();
+  const bajas = hoja.getDataRange().getDisplayValues();
+  let idx = -1;
+  for (let i = 1; i < bajas.length; i++) { if (bajas[i][CB_.ID] === id) { idx = i; break; } }
+  if (idx === -1) return { success: false, error: 'Solicitud no encontrada.' };
+  const s = bajas[idx].slice();
+  if (s[CB_.ESTATUS] !== 'PENDIENTE') return { success: false, error: 'Esta solicitud ya fue resuelta (' + s[CB_.ESTATUS] + ').' };
+  const ref = s[CB_.RFC] + ' | ' + s[CB_.SUCURSAL];
+  const ahora = fechaBaja_();
+  const escribir = () => hoja.getRange(idx + 1, 1, 1, BAJAS_HEADERS_.length).setValues([s.map(textoSeguroSheet_)]);
+
+  if (decision === 'RECHAZAR') {
+    s[CB_.ESTATUS] = 'RECHAZADA';
+    s[CB_.RECHAZO] = usuario;
+    s[CB_.FECHA_APLICA] = ahora;
+    escribir();
+    registrarAuditoria_(usuario, 'RECHAZAR_BAJA_CLIENTE', ref, s[CB_.TIPO], '', s[CB_.MOTIVO]);
+    return { success: true, estatus: 'RECHAZADA' };
+  }
+
+  const col = papel === 'DIRECCION' ? CB_.APR_DIR : CB_.APR_OPS;
+  if (String(s[col] || '').trim()) {
+    // Con las dos firmas ya puestas, volver a aprobar reintenta aplicarla
+    // (p. ej. no se aplicó porque el cliente tenía una OT abierta).
+    if (faltanAprobaciones_(s).length) {
+      return { success: false, error: 'Ya registraste la aprobación de ' + (papel === 'DIRECCION' ? 'dirección' : 'operaciones') + ' en esta solicitud.' };
+    }
+  } else {
+    s[col] = usuario;
+    s[papel === 'DIRECCION' ? CB_.FECHA_DIR : CB_.FECHA_OPS] = ahora;
+    registrarAuditoria_(usuario, 'APROBAR_BAJA_CLIENTE', ref, s[CB_.TIPO], '', papel);
+  }
+
+  const faltan = faltanAprobaciones_(s);
+  if (faltan.length) { escribir(); return { success: true, estatus: 'PENDIENTE', faltan: faltan }; }
+
+  // ── Las dos aprobaciones están: aplicar ─────────────────────────────────
+  const sheetCl = ss.getSheetByName(CONFIG.SHEET_CLIENTES);
+  if (s[CB_.TIPO] === 'REACTIVAR') {
+    let io = -1;
+    for (let i = 1; i < bajas.length; i++) { if (bajas[i][CB_.ID] === s[CB_.REF_BAJA]) { io = i; break; } }
+    if (io === -1 || bajas[io][CB_.ESTATUS] !== 'DESACTIVADO') {
+      s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+      return { success: false, error: 'La baja original ya no está desactivada; la solicitud se marcó como obsoleta.' };
+    }
+    if (sucursalActivaEnMaestro_(s[CB_.RFC], s[CB_.SUCURSAL], s[CB_.RAZON])) {
+      s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+      return { success: false, error: 'Esta sucursal ya tiene un registro activo (se volvió a registrar); no se restauró el registro anterior para no tapar los datos vigentes. La solicitud se marcó como obsoleta.' };
+    }
+    const filaOrig = deserializarFilaCliente_(bajas[io][CB_.REGISTRO]);
+    sheetCl.getRange(sheetCl.getLastRow() + 1, 1, 1, COLUMNAS_CLIENTES_).setValues([filaOrig.map(textoSeguroSheet_)]);
+    hoja.getRange(io + 1, CB_.ESTATUS + 1).setValue('REACTIVADO');
+    s[CB_.ESTATUS] = 'APLICADA';
+    s[CB_.FECHA_APLICA] = ahora;
+    escribir();
+    registrarAuditoria_(usuario, 'REACTIVAR_CLIENTE', ref, 'CLIENTES_MAESTRO', 'DESACTIVADO', 'ACTIVO');
+    return { success: true, estatus: 'APLICADA' };
+  }
+
+  const display = sheetCl.getDataRange().getDisplayValues();
+  const fi = buscarFilaPorHuella_(display, s[CB_.HUELLA]);
+  if (fi === -1) {
+    s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+    return { success: false, error: 'El registro cambió o ya no existe desde que se solicitó; la solicitud se marcó como obsoleta.' };
+  }
+  const hc = String(s[CB_.HUELLA_CONSERVA] || '').trim();
+  if (hc && !conservaSigueEnMaestro_(display, s[CB_.HUELLA], hc)) {
+    s[CB_.ESTATUS] = 'OBSOLETA'; s[CB_.FECHA_APLICA] = ahora; escribir();
+    return { success: false, error: 'El registro que se iba a conservar ya no está en el maestro; para no quedarse sin ninguno, no se eliminó. La solicitud se marcó como obsoleta.' };
+  }
+  const abiertas = otsAbiertasCliente_(leerOrdenesParaBajas_(), display[fi][CL.RFC], display[fi][CL.SUCURSAL], display[fi][CL.RAZON_SOCIAL]);
+  if (abiertas.length) {
+    escribir(); // las firmas quedan; al cerrarse las OT, «Aprobar» de nuevo la aplica
+    return { success: false, error: 'Aprobación registrada, pero no se aplicó: el cliente tiene OT abiertas (' + abiertas.join(', ') + '). Cuando se cierren, pulsa «Aprobar» de nuevo para aplicarla.' };
+  }
+  const valores = sheetCl.getRange(fi + 1, 1, 1, COLUMNAS_CLIENTES_).getValues()[0];
+  s[CB_.REGISTRO] = serializarFilaCliente_(valores);
+  s[CB_.ESTATUS] = s[CB_.TIPO] === 'DESACTIVAR' ? 'DESACTIVADO' : 'ELIMINADO';
+  s[CB_.FECHA_APLICA] = ahora;
+  escribir();               // primero el respaldo en CLIENTES_ELIMINADOS…
+  sheetCl.deleteRow(fi + 1); // …después sale del maestro
+  registrarAuditoria_(usuario, s[CB_.TIPO] === 'DESACTIVAR' ? 'DESACTIVAR_CLIENTE' : 'ELIMINAR_CLIENTE', ref, 'CLIENTES_MAESTRO', 'ACTIVO', s[CB_.ESTATUS]);
+  return { success: true, estatus: s[CB_.ESTATUS] };
+}
+
+// =========================================================================
 // FASE 2: BÚSQUEDA Y REGISTRO DE OT
 // =========================================================================
 function fase2_BuscarClienteRFC(rfcBuscado) {
@@ -1352,6 +1839,18 @@ function fase2_RegistrarOT(data) {
       success: false,
       code: 'FOLIO_DUPLICADO',
       error: 'El folio ' + data.ot_folio + ' ya está registrado. Usa el siguiente sugerido.'
+    };
+  }
+  // Cliente dado de baja (SEADB → Clientes) sin registro activo: no admite OT
+  // nuevas aunque el formulario se haya cargado antes de aprobarse la baja.
+  const bajaCliente = sucursalDadaDeBaja_(data.rfc, data.sucursal, data.cliente_razon_social);
+  if (bajaCliente) {
+    return {
+      success: false,
+      code: 'CLIENTE_DADO_DE_BAJA',
+      error: 'Este cliente/sucursal está ' + (bajaCliente === 'DESACTIVADO' ? 'desactivado' : 'eliminado') +
+        ' (SEADB → Clientes). No se pueden registrarle OT nuevas' +
+        (bajaCliente === 'DESACTIVADO' ? '; si volvió a operar, solicita su reactivación.' : '.')
     };
   }
   // No confiar a ciegas en el enlace recibido: sólo se acepta si resuelve a

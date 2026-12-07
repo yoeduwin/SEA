@@ -9,6 +9,7 @@ function crear(opts = {}) {
       _data: data, getName: () => nombre,
       getLastRow: () => data.length, getMaxColumns: () => 30,
       appendRow: r => { data.push(r.slice()); return self; },
+      deleteRow: n => { data.splice(n - 1, 1); return self; },
       getDataRange: () => self.getRange(1, 1, Math.max(1, data.length), Math.max(1, ...data.map(r => r.length))),
       getRange: (r, c, nr = 1, nc = 1) => ({
         getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[r - 1 + i] || [])[c - 1 + j] ?? '')),
@@ -53,10 +54,10 @@ function crear(opts = {}) {
     MailApp: { getRemainingDailyQuota: () => 100 },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'ejecutiva@gmail.com' }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (opts.props || {})[k] || null }) },
     Utilities: { getUuid: () => Math.random().toString(36).slice(2), formatDate: d => d.toISOString().slice(0, 19).replace('T', ' '),
       base64Decode: s => Array.from(Buffer.from(s, 'base64')).map(b => b > 127 ? b - 256 : b), newBlob: blob,
-      computeDigest: (_a, bytes) => Array.from(require('crypto').createHash('md5').update(Buffer.from(bytes.map(b => b & 255))).digest()),
+      computeDigest: (_a, v) => Array.from(require('crypto').createHash('md5').update(typeof v === 'string' ? Buffer.from(v, 'utf8') : Buffer.from(v.map(b => b & 255))).digest()).map(b => b > 127 ? b - 256 : b),
       DigestAlgorithm: { MD5: 'MD5' } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } }

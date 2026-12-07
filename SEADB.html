@@ -247,6 +247,37 @@
         .ren-btn-email { background:#2d5f4f; color:white; border:none; border-radius:6px; padding:0.4rem 0.8rem; cursor:pointer; font-size:0.75rem; font-weight:600; transition:background 0.2s; white-space:nowrap; }
         .ren-btn-email:hover { background:#1e4035; }
         .ren-filters { background:white; padding:1rem; border-radius:8px; box-shadow:0 2px 6px rgba(0,0,0,0.08); margin-bottom:1.5rem; }
+
+        /* ── Pestaña Clientes (bajas con doble aprobación) ── */
+        .cli-badge { display:inline-block; min-width:1.2rem; padding:0 0.35rem; margin-left:0.3rem; border-radius:10px; background:#e74c3c; color:#fff; font-size:0.7rem; font-weight:700; text-align:center; }
+        .cli-badge[hidden], #tab-clientes [hidden] { display:none !important; }
+        .cli-rol { background:#eef6f2; border-left:4px solid #2d5f4f; padding:0.7rem 1rem; border-radius:6px; margin-bottom:1rem; font-size:0.85rem; color:#2c3e50; }
+        .cli-seccion { margin-bottom:1.5rem; }
+        .cli-pend { background:#fff; border:1px solid #f5c6cb; border-left:5px solid #c0392b; border-radius:8px; padding:0.9rem 1rem; margin-bottom:0.8rem; box-shadow:0 2px 6px rgba(0,0,0,0.05); }
+        .cli-pend.reactivar { border-color:#c3e6cb; border-left-color:#27ae60; }
+        .cli-pend h4 { font-size:0.95rem; color:#2c3e50; margin-bottom:0.3rem; }
+        .cli-pend .cli-meta { font-size:0.8rem; color:#555; margin-bottom:0.5rem; }
+        .cli-firmas { display:flex; gap:0.6rem; flex-wrap:wrap; margin:0.4rem 0 0.6rem; }
+        .cli-firma { font-size:0.75rem; padding:0.2rem 0.6rem; border-radius:12px; background:#f1f2f6; color:#7f8c8d; }
+        .cli-firma.ok { background:#d4edda; color:#155724; font-weight:600; }
+        .cli-acciones { display:flex; gap:0.5rem; flex-wrap:wrap; }
+        .cli-btn { border:none; border-radius:6px; padding:0.45rem 0.9rem; cursor:pointer; font-size:0.8rem; font-weight:600; }
+        .cli-btn.aprobar { background:#27ae60; color:#fff; }
+        .cli-btn.rechazar { background:#fff; color:#c0392b; border:1px solid #c0392b; }
+        .cli-btn.baja { background:#fff; color:#c0392b; border:1px solid #e3a6a0; padding:0.35rem 0.7rem; font-size:0.75rem; }
+        .cli-btn.reactivar { background:#fff; color:#27ae60; border:1px solid #27ae60; padding:0.35rem 0.7rem; font-size:0.75rem; }
+        .cli-btn:disabled { opacity:0.5; cursor:not-allowed; }
+        .cli-tipo { display:inline-block; padding:0.1rem 0.5rem; border-radius:4px; font-size:0.7rem; font-weight:700; color:#fff; vertical-align:middle; }
+        .cli-tipo.ELIMINAR { background:#c0392b; } .cli-tipo.DESACTIVAR { background:#e67e22; } .cli-tipo.REACTIVAR { background:#27ae60; }
+        .cli-nota { font-size:0.75rem; color:#7f8c8d; }
+        .cli-ots-abiertas { color:#c0392b; font-weight:600; }
+        .cli-motivos label { display:flex; gap:0.5rem; align-items:flex-start; padding:0.5rem 0.6rem; border:1px solid #e0e0e0; border-radius:6px; margin-bottom:0.4rem; cursor:pointer; font-weight:400 !important; }
+        .cli-motivos input { width:auto !important; margin-top:0.2rem; }
+        .cli-motivos small { display:block; color:#7f8c8d; }
+        .cli-baja-header { background: linear-gradient(135deg, #c0392b 0%, #922b21 100%); color: white; padding: 1.2rem 1.5rem; display: flex; align-items: center; gap: 0.8rem; border-radius: 12px 12px 0 0; }
+        .cli-baja-header h3 { font-size: 1.1rem; font-weight: 600; margin: 0; }
+        .cli-baja-header.reactivar { background: linear-gradient(135deg, #27ae60 0%, #1e8449 100%); }
+        details.cli-historial summary { cursor:pointer; color:#2d5f4f; font-weight:600; padding:0.5rem 0; }
     </style>
 <body>
     <div class="header">
@@ -263,6 +294,7 @@
             <div class="tab" onclick="switchTab('informes')">📄 Informes</div>
             <div class="tab" onclick="switchTab('calendario')">📅 Calendario</div>
             <div class="tab" onclick="switchTab('renovaciones')">🔔 Renovaciones</div>
+            <div class="tab" onclick="switchTab('clientes')">👥 Clientes<span id="cli-badge" class="cli-badge" hidden></span></div>
         </div>
     </div>
     <div id="tab-ordenes" class="tab-content active">
@@ -459,6 +491,47 @@
         </div>
     </div>
 
+    <div id="tab-clientes" class="tab-content">
+        <div class="container">
+            <div id="cli-rol" class="cli-rol">Cargando…</div>
+            <div class="cli-seccion" id="cli-pendientes-sec" hidden>
+                <h3 class="seccion-analisis">⏳ Solicitudes pendientes de aprobación</h3>
+                <div id="cli-pendientes"></div>
+            </div>
+            <div class="filters">
+                <h3>🔍 Buscar cliente</h3>
+                <div class="filter-grid">
+                    <div class="filter-group" style="grid-column: span 2;"><label>Razón social, sucursal o RFC (no importan acentos, puntos ni «SA de CV»)</label><input type="text" id="cli-filtro" placeholder="Ej: empresa demo planta sur"></div>
+                </div>
+            </div>
+            <div class="table-container cli-seccion">
+                <div class="table-header"><h3>👥 Clientes activos (<span id="cli-count">0</span>)</h3><span class="cli-nota">Para dar de baja se requiere la aprobación de dirección y de operaciones.</span></div>
+                <div class="table-wrapper">
+                    <table>
+                        <thead><tr><th>Razón social</th><th>Sucursal</th><th>RFC</th><th>Registrado</th><th>OTs</th><th>Acción</th></tr></thead>
+                        <tbody id="cli-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="table-container cli-seccion" id="cli-desact-sec" hidden>
+                <div class="table-header"><h3>⏸ Clientes desactivados (<span id="cli-desact-count">0</span>)</h3><span class="cli-nota">No aparecen en búsquedas ni al hacer OTs. Se pueden reactivar.</span></div>
+                <div class="table-wrapper">
+                    <table>
+                        <thead><tr><th>Razón social</th><th>Sucursal</th><th>RFC</th><th>Motivo</th><th>Desactivado</th><th>Acción</th></tr></thead>
+                        <tbody id="cli-desact-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <details class="cli-historial" id="cli-hist-sec" hidden>
+                <summary>📜 Historial reciente de bajas</summary>
+                <div class="table-container"><div class="table-wrapper"><table>
+                    <thead><tr><th>Fecha</th><th>Tipo</th><th>Cliente</th><th>Motivo</th><th>Estatus</th><th>Solicitó</th></tr></thead>
+                    <tbody id="cli-hist-tbody"></tbody>
+                </table></div></div>
+            </details>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     
@@ -483,6 +556,7 @@
             if (tabName === 'informes' && allInformes.length === 0) { loadInformes(); }
             if (tabName === 'calendario') { if (!calendar) { initCalendar(); } else { loadCalendarEvents(); } }
             if (tabName === 'renovaciones' && renovacionesData.length === 0) { loadRenovaciones(); }
+            if (tabName === 'clientes') { cargarClientes(); }
         }
 
         // Días SLA: reglas de negocio para fechas límite de entrega
@@ -1234,7 +1308,7 @@
         function toggleCalendarFilter(tipo) { calendarFilters[tipo] = !calendarFilters[tipo]; const checkbox = document.getElementById(`filter-${tipo}`); if (calendarFilters[tipo]) checkbox.classList.add('checked'); else checkbox.classList.remove('checked'); loadCalendarEvents(); }
         function clearCalendarFilters() { calendarFilters.visita = true; calendarFilters.digital = true; document.getElementById('filter-visita').classList.add('checked'); document.getElementById('filter-digital').classList.add('checked'); loadCalendarEvents(); showToast('✅ Filtros limpiados', 2000); }
 
-        function iniciarApp() { loadData(); }
+        function iniciarApp() { loadData(); cargarClientes(); } // cargarClientes: contador de bajas pendientes en la pestaña
 
         // ── Renovaciones ─────────────────────────────────────────────────────
         let renovacionesData = [];
@@ -1402,6 +1476,227 @@
                     el.addEventListener('change', renderRenovaciones);
                 }
             });
+        });
+    </script>
+
+    <script>
+        // ── Pestaña Clientes: bajas (desactivar / eliminar) con doble aprobación ──
+        // Toda baja o reactivación la aplican dirección + operaciones (el servidor lo
+        // exige; aquí solo se muestran los botones que le corresponden a cada quien).
+        let cliData = { yo: { email: '', papel: '' }, clientes: [], pendientes: [], desactivados: [], historial: [] };
+        const CLI_PAPEL = { DIRECCION: 'dirección', OPERACIONES: 'operaciones' };
+
+        async function apiClientes(payload) {
+            const r = await SEAAuth.wrapFetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+            return r.json();
+        }
+
+        // Búsqueda tolerante: sin acentos, sin puntuación y sin la forma societaria.
+        function cliNorm(t) {
+            return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+                .replace(/[^a-z0-9 ]+/g, ' ')
+                .replace(/\b(s a p i|sapi|s a b|sab|s a|sa|s de r l|s r l|srl|de r l|s c|sc|a c|ac|de c v|c v|cv|de)\b/g, ' ')
+                .replace(/\s+/g, ' ').trim();
+        }
+        function cliCoincide(c, q) {
+            if (!q) return true;
+            const texto = cliNorm(c.razon_social + ' ' + c.sucursal + ' ' + c.rfc);
+            return q.split(' ').every(p => texto.indexOf(p) !== -1);
+        }
+
+        async function cargarClientes() {
+            document.getElementById('cli-rol').textContent = '⏳ Cargando clientes…';
+            try {
+                const res = await apiClientes({ action: 'listarClientesBajas' });
+                if (!res.success) { document.getElementById('cli-rol').textContent = '❌ ' + (res.error || 'No se pudo cargar.'); return; }
+                cliData = res;
+                renderClientes();
+            } catch (e) { document.getElementById('cli-rol').textContent = '❌ Error de conexión: ' + e.message; }
+        }
+
+        function cliFirmas(p) {
+            const f = (papel, quien, fecha) => `<span class="cli-firma ${quien ? 'ok' : ''}">${quien ? '✔' : '○'} ${papel === 'DIRECCION' ? 'Dirección' : 'Operaciones'}${quien ? ' · ' + escHtml(fecha) : ' · pendiente'}</span>`;
+            return `<div class="cli-firmas">${f('DIRECCION', p.aprobo_direccion, p.fecha_direccion)}${f('OPERACIONES', p.aprobo_operaciones, p.fecha_operaciones)}</div>`;
+        }
+
+        function renderClientes() {
+            const papel = cliData.yo.papel;
+            document.getElementById('cli-rol').innerHTML = papel
+                ? `Entraste como <strong>${escHtml(cliData.yo.email)}</strong>: apruebas o rechazas bajas por parte de <strong>${CLI_PAPEL[papel]}</strong>.`
+                : `Entraste como <strong>${escHtml(cliData.yo.email)}</strong>: puedes <strong>solicitar</strong> bajas; las aprueban dirección y operaciones.`;
+
+            // Pendientes
+            const pend = cliData.pendientes || [];
+            const badge = document.getElementById('cli-badge');
+            badge.hidden = pend.length === 0; badge.textContent = pend.length;
+            document.getElementById('cli-pendientes-sec').hidden = pend.length === 0;
+            const cont = document.getElementById('cli-pendientes'); cont.innerHTML = '';
+            pend.forEach(p => {
+                const firmado = papel && (papel === 'DIRECCION' ? p.aprobo_direccion : p.aprobo_operaciones);
+                const completo = p.aprobo_direccion && p.aprobo_operaciones;
+                const div = document.createElement('div');
+                div.className = 'cli-pend' + (p.tipo === 'REACTIVAR' ? ' reactivar' : '');
+                const accion = { ELIMINAR: 'Eliminar', DESACTIVAR: 'Desactivar', REACTIVAR: 'Reactivar' }[p.tipo] || p.tipo;
+                div.innerHTML = `<h4><span class="cli-tipo ${escHtml(p.tipo)}">${escHtml(accion)}</span> ${escHtml(p.razon_social)} · ${escHtml(p.sucursal)}</h4>
+                    <div class="cli-meta">RFC ${escHtml(p.rfc || '-')} · <strong>${escHtml(p.motivo)}</strong>: ${escHtml(p.detalle)}
+                    ${p.conserva ? `<br>Se conserva: ${escHtml(p.conserva)}` : ''}
+                    <br>Solicitó ${escHtml(p.solicito)} el ${escHtml(p.fecha)}</div>
+                    ${cliFirmas(p)}`;
+                if (papel) {
+                    const acc = document.createElement('div'); acc.className = 'cli-acciones';
+                    if (!firmado || completo) {
+                        const b = document.createElement('button'); b.className = 'cli-btn aprobar';
+                        b.textContent = completo ? '↻ Aplicar de nuevo' : '✔ Aprobar como ' + CLI_PAPEL[papel];
+                        b.addEventListener('click', () => resolverBaja(p, 'APROBAR', b)); acc.appendChild(b);
+                    } else {
+                        const n = document.createElement('span'); n.className = 'cli-nota'; n.textContent = 'Ya aprobaste; falta la otra firma.'; acc.appendChild(n);
+                    }
+                    const r = document.createElement('button'); r.className = 'cli-btn rechazar'; r.textContent = '✖ Rechazar';
+                    r.addEventListener('click', () => resolverBaja(p, 'RECHAZAR', r)); acc.appendChild(r);
+                    div.appendChild(acc);
+                }
+                cont.appendChild(div);
+            });
+            renderTablaClientes();
+
+            // Desactivados
+            const des = cliData.desactivados || [];
+            document.getElementById('cli-desact-sec').hidden = des.length === 0;
+            document.getElementById('cli-desact-count').textContent = des.length;
+            const tb = document.getElementById('cli-desact-tbody'); tb.innerHTML = '';
+            des.forEach(d => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td><strong>${escHtml(d.razon_social)}</strong></td><td>${escHtml(d.sucursal)}</td><td>${escHtml(d.rfc || '-')}</td><td>${escHtml(d.detalle)}</td><td>${escHtml(d.fecha_aplicacion)}</td><td></td>`;
+                const td = tr.lastElementChild;
+                if (d.reactivacion_pendiente) { td.innerHTML = '<span class="cli-nota">Reactivación pendiente</span>'; }
+                else { const b = document.createElement('button'); b.className = 'cli-btn reactivar'; b.textContent = '↺ Solicitar reactivación'; b.addEventListener('click', () => abrirModalReactivar(d)); td.appendChild(b); }
+                tb.appendChild(tr);
+            });
+
+            // Historial
+            const hist = cliData.historial || [];
+            document.getElementById('cli-hist-sec').hidden = hist.length === 0;
+            document.getElementById('cli-hist-tbody').innerHTML = hist.map(h => `<tr><td>${escHtml(h.fecha_aplicacion || h.fecha)}</td><td><span class="cli-tipo ${escHtml(h.tipo)}">${escHtml(h.tipo)}</span></td><td>${escHtml(h.razon_social)} · ${escHtml(h.sucursal)}</td><td>${escHtml(h.motivo)}</td><td>${escHtml(h.estatus)}</td><td>${escHtml(h.solicito)}</td></tr>`).join('');
+        }
+
+        function renderTablaClientes() {
+            const q = cliNorm(document.getElementById('cli-filtro').value);
+            const lista = (cliData.clientes || []).filter(c => cliCoincide(c, q))
+                .sort((a, b) => cliNorm(a.razon_social).localeCompare(cliNorm(b.razon_social)) || a.sucursal.localeCompare(b.sucursal));
+            document.getElementById('cli-count').textContent = lista.length;
+            const tb = document.getElementById('cli-tbody'); tb.innerHTML = '';
+            lista.slice(0, 300).forEach(c => {
+                const tr = document.createElement('tr');
+                const abiertas = c.ots_abiertas || [];
+                tr.innerHTML = `<td><strong>${escHtml(c.razon_social)}</strong></td><td>${escHtml(c.sucursal)}</td><td>${escHtml(c.rfc || '-')}</td><td>${escHtml(c.fecha_registro)}</td>
+                    <td>${c.total_ots}${abiertas.length ? ` · <span class="cli-ots-abiertas" title="${escHtml(abiertas.join(', '))}">${abiertas.length} abierta(s)</span>` : ''}</td><td></td>`;
+                const td = tr.lastElementChild;
+                if (c.solicitud_pendiente) { td.innerHTML = '<span class="cli-nota">Baja pendiente de aprobación</span>'; }
+                else if (abiertas.length) { td.innerHTML = `<span class="cli-nota" title="${escHtml(abiertas.join(', '))}">Tiene OT abiertas</span>`; }
+                else { const b = document.createElement('button'); b.className = 'cli-btn baja'; b.textContent = '🗑 Dar de baja'; b.addEventListener('click', () => abrirModalBaja(c)); td.appendChild(b); }
+                tb.appendChild(tr);
+            });
+            if (lista.length > 300) { const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="6" class="cli-nota">Se muestran 300 de ${lista.length}. Escribe más para acotar.</td>`; tb.appendChild(tr); }
+        }
+
+        function cliModalBase(id, titulo, claseHeader) {
+            cerrarModal(id);
+            const overlay = document.createElement('div'); overlay.className = 'modal-overlay'; overlay.id = id;
+            const mc = document.createElement('div'); mc.className = 'modal-content'; mc.style.maxWidth = '560px'; mc.style.maxHeight = '90vh'; mc.style.overflowY = 'auto';
+            const hdr = document.createElement('div'); hdr.className = 'cli-baja-header ' + (claseHeader || ''); hdr.innerHTML = `<h3>${titulo}</h3>`;
+            const body = document.createElement('div'); body.style.padding = '1.2rem 1.5rem';
+            const ftr = document.createElement('div'); ftr.className = 'modal-footer';
+            const cancelar = document.createElement('button'); cancelar.className = 'modal-btn modal-btn-secondary'; cancelar.textContent = 'Cancelar';
+            cancelar.addEventListener('click', () => cerrarModal(id)); ftr.appendChild(cancelar);
+            mc.append(hdr, body, ftr); overlay.appendChild(mc); document.body.appendChild(overlay);
+            overlay.addEventListener('click', e => { if (e.target === overlay) cerrarModal(id); });
+            return { body, ftr };
+        }
+
+        function abrirModalBaja(c) {
+            const { body, ftr } = cliModalBase('cliBajaModal', '🗑 Dar de baja un cliente');
+            // Se excluye esta misma fila (no su huella): dos filas idénticas comparten huella
+            // y una puede conservarse al eliminar la otra.
+            const similares = (cliData.clientes || []).filter(o => o !== c &&
+                ((c.rfc && o.rfc === c.rfc) || cliNorm(o.razon_social) === cliNorm(c.razon_social)));
+            const otros = (cliData.clientes || []).filter(o => o !== c && similares.indexOf(o) === -1);
+            const opcion = o => `<option value="${escHtml(o.huella)}">${escHtml(o.razon_social)} · ${escHtml(o.sucursal)} · ${escHtml(o.rfc || 'sin RFC')} · reg. ${escHtml(o.fecha_registro)}</option>`;
+            body.innerHTML = `
+                <div class="alert-message"><strong>${escHtml(c.razon_social)}</strong> · ${escHtml(c.sucursal)}<br>RFC ${escHtml(c.rfc || '-')} · registrado ${escHtml(c.fecha_registro)} · ${c.total_ots} OT(s)</div>
+                <div class="pausa-field cli-motivos"><label style="border:none;padding:0;cursor:default;font-weight:600 !important;">Motivo *</label>
+                    <label><input type="radio" name="cliMotivo" value="CERRO"><span><strong>Cerró operaciones</strong><small>Se desactiva. Se puede reactivar después.</small></span></label>
+                    <label><input type="radio" name="cliMotivo" value="ERROR"><span><strong>Registro erróneo que no se puede corregir</strong><small>Se elimina del maestro (queda respaldado).</small></span></label>
+                    <label><input type="radio" name="cliMotivo" value="DUPLICADO"><span><strong>Duplicado</strong><small>Se elimina este registro y se conserva el que elijas.</small></span></label>
+                </div>
+                <div class="pausa-field" id="cliConservaCampo" hidden><label>¿Cuál registro se conserva? *</label>
+                    <select id="cliConserva" style="width:100%;padding:0.6rem;border:1px solid #ddd;border-radius:6px;">
+                        <option value="">Selecciona…</option>
+                        ${similares.length ? `<optgroup label="Mismo RFC o mismo nombre">${similares.map(opcion).join('')}</optgroup>` : ''}
+                        <optgroup label="Otros clientes">${otros.map(opcion).join('')}</optgroup>
+                    </select></div>
+                <div class="pausa-field"><label>Detalle (mínimo 10 caracteres) *</label><textarea id="cliDetalle" placeholder="Ej: Se registró con el RFC de otra empresa; el cliente ya envió el correcto."></textarea></div>
+                <p class="cli-nota">La baja no se aplica hasta que la aprueben <strong>dirección y operaciones</strong>. ${cliData.yo.papel ? 'Tu solicitud cuenta como la aprobación de ' + CLI_PAPEL[cliData.yo.papel] + '.' : ''} La carpeta de Drive no se toca.</p>`;
+            body.querySelectorAll('input[name=cliMotivo]').forEach(r => r.addEventListener('change', () => {
+                document.getElementById('cliConservaCampo').hidden = r.value !== 'DUPLICADO' || !r.checked;
+            }));
+            const btn = document.createElement('button'); btn.className = 'modal-btn modal-btn-primary'; btn.textContent = 'Solicitar baja';
+            btn.addEventListener('click', async () => {
+                const motivo = (body.querySelector('input[name=cliMotivo]:checked') || {}).value;
+                const detalle = document.getElementById('cliDetalle').value.trim();
+                const conserva = document.getElementById('cliConserva').value;
+                if (!motivo) { showToast('❌ Elige el motivo.', 4000); return; }
+                if (motivo === 'DUPLICADO' && !conserva) { showToast('❌ Elige cuál registro se conserva.', 4000); return; }
+                if (detalle.length < 10) { showToast('❌ El detalle debe tener al menos 10 caracteres.', 4000); return; }
+                btn.disabled = true; btn.textContent = 'Enviando…';
+                try {
+                    const res = await apiClientes({ action: 'solicitarBajaCliente', huella: c.huella, motivo, detalle, conserva_huella: conserva });
+                    if (res.success) { cerrarModal('cliBajaModal'); showToast('✅ Solicitud registrada. Falta: ' + res.faltan.map(p => CLI_PAPEL[p]).join(' y ') + '.', 5000); cargarClientes(); }
+                    else { showToast('❌ ' + res.error, 6000); btn.disabled = false; btn.textContent = 'Solicitar baja'; }
+                } catch (e) { showToast('❌ Error: ' + e.message, 5000); btn.disabled = false; btn.textContent = 'Solicitar baja'; }
+            });
+            ftr.appendChild(btn);
+        }
+
+        function abrirModalReactivar(d) {
+            const { body, ftr } = cliModalBase('cliReactModal', '↺ Reactivar cliente', 'reactivar');
+            body.innerHTML = `<div class="alert-message"><strong>${escHtml(d.razon_social)}</strong> · ${escHtml(d.sucursal)}<br>RFC ${escHtml(d.rfc || '-')} · desactivado ${escHtml(d.fecha_aplicacion)}</div>
+                <div class="pausa-field"><label>Motivo de la reactivación (mínimo 10 caracteres) *</label><textarea id="cliReactDetalle" placeholder="Ej: El cliente reabrió la planta y solicitó servicio."></textarea></div>
+                <p class="cli-nota">Vuelve al maestro cuando lo aprueben <strong>dirección y operaciones</strong>.</p>`;
+            const btn = document.createElement('button'); btn.className = 'modal-btn'; btn.style.background = '#27ae60'; btn.style.color = '#fff'; btn.textContent = 'Solicitar reactivación';
+            btn.addEventListener('click', async () => {
+                const detalle = document.getElementById('cliReactDetalle').value.trim();
+                if (detalle.length < 10) { showToast('❌ El motivo debe tener al menos 10 caracteres.', 4000); return; }
+                btn.disabled = true;
+                try {
+                    const res = await apiClientes({ action: 'solicitarReactivacionCliente', id_baja: d.id, detalle });
+                    if (res.success) { cerrarModal('cliReactModal'); showToast('✅ Reactivación solicitada.', 4000); cargarClientes(); }
+                    else { showToast('❌ ' + res.error, 6000); btn.disabled = false; }
+                } catch (e) { showToast('❌ Error: ' + e.message, 5000); btn.disabled = false; }
+            });
+            ftr.appendChild(btn);
+        }
+
+        async function resolverBaja(p, decision, boton) {
+            const accion = { ELIMINAR: 'eliminar', DESACTIVAR: 'desactivar', REACTIVAR: 'reactivar' }[p.tipo];
+            const otra = p.aprobo_direccion || p.aprobo_operaciones;
+            const msg = decision === 'RECHAZAR'
+                ? `¿Rechazar la solicitud para ${accion} ${p.razon_social} · ${p.sucursal}?`
+                : `¿Aprobar ${accion} ${p.razon_social} · ${p.sucursal}?` + (otra ? `\n\nYa está la otra firma: al aprobar se aplica de inmediato.` : '');
+            if (!confirm(msg)) return;
+            boton.disabled = true;
+            try {
+                const res = await apiClientes({ action: 'resolverBajaCliente', id: p.id, decision });
+                if (res.success) {
+                    const txt = { PENDIENTE: 'Aprobación registrada. Falta la otra firma.', RECHAZADA: 'Solicitud rechazada.', DESACTIVADO: 'Cliente desactivado.', ELIMINADO: 'Cliente eliminado.', APLICADA: 'Cliente reactivado.' }[res.estatus] || 'Listo.';
+                    showToast('✅ ' + txt, 5000);
+                } else { showToast('❌ ' + res.error, 7000); }
+            } catch (e) { showToast('❌ Error: ' + e.message, 5000); }
+            cargarClientes();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const f = document.getElementById('cli-filtro');
+            if (f) f.addEventListener('input', renderTablaClientes);
         });
     </script>
 
