@@ -1071,9 +1071,18 @@ Copiar la URL de la implementación y usarla como endpoint en el frontend.
 
 Los archivos `.gs` de este repositorio **NO se despliegan solos**: GitHub Pages publica automáticamente los HTML al hacer merge, pero el backend de Apps Script debe actualizarse a mano. Si el frontend estrena una acción nueva (p. ej. `resolverCarpetaCliente`) y el backend desplegado es viejo, el servidor responde `AUTH_REQUIRED / "Acción no autorizada."`.
 
+**Siempre publicar desde `main`, después de integrar el PR.** Nunca copies el `.gs` de una rama o de un PR abierto: cada publicación reemplaza el archivo completo, y lo que no esté en `main` se borra de producción. Si hay varios PR con cambios al backend, intégralos todos antes de publicar.
+
+> Caso real (7 dic 2026): se publicó el backend de "Bajas de clientes" desde `main` mientras el PR de notificaciones@ seguía abierto. La publicación borró los correos desde notificaciones@ y la copia a calidad@, y un registro PAIC salió sin ellos.
+
+| En el repositorio | En Apps Script (proyecto API_CENTRAL) |
+|---|---|
+| `BACKEND_FIXES.gs` | `API_Central.gs` |
+| `TESTS_BACKEND.gs` | `TEST_BACKE.gs` |
+
 Pasos para actualizar sin romper los frontends:
 
-1. Copiar el contenido actualizado de `BACKEND_FIXES.gs` y `TESTS_BACKEND.gs` al editor de Apps Script y guardar.
+1. Copiar el contenido de `BACKEND_FIXES.gs` y `TESTS_BACKEND.gs` **de `main`** al editor de Apps Script y guardar. Antes de pegar, confirmar que lo publicado no tiene funciones que falten en `main` (buscar con Ctrl+F alguna función reciente). Si falta algo, detenerse: hay un PR sin integrar.
 2. Ejecutar `runUnitTests` y confirmar `0 FAIL`.
 3. Ir a **Implementar → Administrar implementaciones → ✏️ (editar) → Versión: Nueva versión → Implementar**.
 
