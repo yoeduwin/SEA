@@ -40,6 +40,25 @@ const CONFIG = {
     'aclientes@ejecutivambiental.com'
   ],
 
+  // calidad@ recibe además los avisos de registros nuevos (PAIC y SEAPD) y de
+  // OT canceladas o reprogramadas. No recibe cambios por aprobar ni alertas.
+  EMAIL_CALIDAD: ['calidad@ejecutivambiental.com'],
+
+  // ── Remitente de los correos automáticos (acuses, avisos y alertas) ───────
+  // Debe estar dado de alta en la cuenta dueña del script: Gmail → Configuración
+  // → Cuentas e importación → "Enviar como". Si no lo está, o si Gmail rechaza
+  // el envío con él, el correo sale como antes (desde la cuenta dueña).
+  // Las OT al cliente NO usan este remitente: salen de ENVIO_OT.REMITENTE.
+  NOTIFICACIONES: {
+    REMITENTE: 'notificaciones@ejecutivambiental.com',
+    NOMBRE:    'Ejecutiva Ambiental',
+    REPLY_TO: [
+      'direccion.general@ejecutivambiental.com',
+      'operaciones@ejecutivambiental.com',
+      'aclientes@ejecutivambiental.com'
+    ]
+  },
+
   // ── Datos de contacto de soporte (aparecen en correos al cliente) ─────────
   SUPPORT_EMAIL: 'aclientes@ejecutivambiental.com',
   SUPPORT_PHONE: '222 941 7295',        // conmutador fijo: sólo para marcar
@@ -397,14 +416,15 @@ function verificarUsuarioAutorizado_(email, modulo) {
           const alertKey = 'baja_alerta_' + emailLower.replace(/[^a-z0-9]/g, '').slice(-20);
           const alertCache = CacheService.getScriptCache();
           if (!alertCache.get(alertKey)) {
-            GmailApp.sendEmail(
+            enviarNotificacion_(
               CONFIG.EMAIL_TO[0],
               'ALERTA: Acceso de usuario desactivado — Sistema SEA',
               'El usuario ' + email + ' intentó acceder al sistema pero su cuenta está marcada como INACTIVA.\n' +
               'Fecha: ' + new Date().toISOString() + '\n\n' +
               'Si esta persona ya no trabaja en la empresa, no se requiere acción adicional.\n' +
               'Si fue un error, activa la cuenta en la hoja USUARIOS_AUTORIZADOS.\n\n' +
-              'Sistema SEA — Ejecutiva Ambiental'
+              'Sistema SEA — Ejecutiva Ambiental',
+              {}
             );
             alertCache.put(alertKey, '1', 3600); // silencio de 1 hora para no saturar emails
           }
@@ -1124,23 +1144,23 @@ function registrarCambiosPendientes_(dataEfectiva, pendientes, origen, dataEnvia
 function notificarCambiosPendientes_(dataEfectiva, pendientes, origen) {
   const cliente = `${dataEfectiva.razon_social || '-'} / ${dataEfectiva.sucursal || '-'}`;
   const lista = pendientes.map(p => `- ${p.etiqueta}: "${p.anterior || '(vacío)'}" → "${p.nuevo}"`).join('\n');
-  GmailApp.sendEmail(
+  enviarNotificacion_(
     CONFIG.EMAIL_TO.join(','),
     `Cambios de cliente por aprobar · ${dataEfectiva.rfc || 'SIN RFC'}`,
     `Se recibió desde ${origen} una actualización de ${cliente} (RFC ${dataEfectiva.rfc || '-'}) con cambios en datos críticos.\n` +
     `No se aplicaron. Revíselos en SEAOT → "Cambios pendientes".\n\n${lista}`,
-    { name: CONFIG.COMPANY_NAME }
+    {}
   );
   const correoRegistrado = String(dataEfectiva.correo_informe || '').trim();
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoRegistrado)) {
-    GmailApp.sendEmail(
+    enviarNotificacion_(
       correoRegistrado,
       `Solicitud de cambio de datos · ${CONFIG.COMPANY_NAME}`,
       `Recibimos una solicitud para modificar estos datos del registro de ${cliente}:\n\n` +
       pendientes.map(p => `- ${p.etiqueta}`).join('\n') +
       `\n\nLos cambios no se aplicarán hasta que nuestro equipo los confirme.\n` +
       `Si usted no hizo esta solicitud, avísenos en ${CONFIG.SUPPORT_EMAIL} o al ${CONFIG.SUPPORT_PHONE}.`,
-      { name: CONFIG.COMPANY_NAME }
+      {}
     );
   }
 }
@@ -3737,8 +3757,8 @@ function notificarGestionOT_(tipo, row, usuario, lineas) {
       `Personal: ${row[CO.PERSONAL] || '-'}`,
       ''
     ].concat(lineas.filter(Boolean)).concat(['', `Realizado por: ${usuario || 'desconocido'} desde SEAOT.`]).join('\n');
-    GmailApp.sendEmail(CONFIG.EMAIL_TO.join(','), `${tipo === 'CANCELACIÓN' ? 'OT cancelada' : 'OT reprogramada'} · ${folio} · ${row[CO.CLIENTE] || ''}`,
-      cuerpo, { name: CONFIG.COMPANY_NAME });
+    enviarNotificacion_(destinatariosConCalidad_(), `${tipo === 'CANCELACIÓN' ? 'OT cancelada' : 'OT reprogramada'} · ${folio} · ${row[CO.CLIENTE] || ''}`,
+      cuerpo, {});
   } catch (e) {
     Logger.log('notificarGestionOT_ error: ' + e.message);
   }
@@ -4323,7 +4343,7 @@ function enviarNotificacionEquipoPaic(data, files, carpetaCliente, sheetUrl) {
       <p style="margin:18px 0 0;font-size:12px;color:${EMAIL_COLORS_.textoSuave};">Registro vía PAIC. No implica la creación de una orden de trabajo; SEAOT gestiona las OT por separado.</p>
     </td></tr>` + pieEmail_([`<strong style="color:#5A665A;">${CONFIG.COMPANY_NAME}</strong> · Registro PAIC`,'Mensaje automático para seguimiento interno.'])
   );
-  GmailApp.sendEmail(CONFIG.EMAIL_TO.join(','), subject, plain, { htmlBody:html, name:CONFIG.COMPANY_NAME });
+  enviarNotificacion_(destinatariosConCalidad_(), subject, plain, { htmlBody:html });
 }
 
 function enviarConfirmacionPaic(data, carpetaCliente, files) {
@@ -4345,15 +4365,15 @@ function enviarConfirmacionPaic(data, carpetaCliente, files) {
     `<tr><td style="padding:26px 30px;"><p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:${EMAIL_COLORS_.texto};">Este mensaje confirma la recepción del registro realizado por usted como asesor/intermediario.</p><table width="100%" border="0" cellpadding="0" cellspacing="0">${filaEmail_('Cliente final',valorOGuion_(data.razon_social))}${filaEmail_('Sucursal',valorOGuion_(data.sucursal))}${filaEmail_('RFC',valorOGuion_(data.rfc))}${filaEmail_('Documentos recibidos',String(docsCount))}${filaEmail_('Indicación NOM-020',valorSiNoPaic_(data.aplica_nom020))}</table>${separadorEmail_()}<div style="background-color:${EMAIL_COLORS_.panel};border:1px solid ${EMAIL_COLORS_.borde};border-radius:8px;padding:16px;font-size:13px;line-height:1.6;color:${EMAIL_COLORS_.textoSuave};">El registro PAIC no genera una orden de trabajo. Las OT se gestionan posteriormente y por separado con Ejecutiva Ambiental.</div></td></tr>` +
     pieEmail_([`<strong style="color:#5A665A;">${CONFIG.COMPANY_NAME}</strong> · Portal de Asesores, Intermediarios y Consultorías`,`Para aclaraciones: ${escHtml_(CONFIG.SUPPORT_EMAIL)}`])
   );
-  GmailApp.sendEmail(emailAsesor, `Registro PAIC recibido · ${data.razon_social || 'Cliente'} — ${data.sucursal || 'Sucursal'}`, plain, { htmlBody:html, name:CONFIG.COMPANY_NAME });
+  enviarNotificacion_(emailAsesor, `Registro PAIC recibido · ${data.razon_social || 'Cliente'} — ${data.sucursal || 'Sucursal'}`, plain, { htmlBody:html });
 }
 
 function enviarEmailSimpleFallbackPaic(data, carpetaCliente, sheetUrl) {
   const subject=`Registro PAIC · ${data.razon_social || 'Cliente'} — ${data.sucursal || 'Sucursal'}`;
   const body=`Registro de cliente/sucursal vía PAIC.\nCliente: ${data.razon_social || '-'}\nSucursal: ${data.sucursal || '-'}\nRFC: ${data.rfc || '-'}\nAsesor: ${data.nombre_solicitante || '-'}\nCorreo asesor: ${data.correo_acuse || '-'}\nCarpeta: ${carpetaCliente.getUrl()}\nPerfil: ${sheetUrl}\n\nNo implica creación de OT.`;
-  GmailApp.sendEmail(CONFIG.EMAIL_TO.join(','),subject,body);
+  enviarNotificacion_(destinatariosConCalidad_(),subject,body,{});
   const asesor=String(data.correo_acuse || '').trim();
-  if (asesor) GmailApp.sendEmail(asesor,`Registro PAIC recibido · ${data.razon_social || 'Cliente'}`,`Recibimos el registro del cliente ${data.razon_social || '-'} / ${data.sucursal || '-'}. Este acuse no genera una OT; la OT se gestiona por separado.`);
+  if (asesor) enviarNotificacion_(asesor,`Registro PAIC recibido · ${data.razon_social || 'Cliente'}`,`Recibimos el registro del cliente ${data.razon_social || '-'} / ${data.sucursal || '-'}. Este acuse no genera una OT; la OT se gestiona por separado.`,{});
 }
 
 function enviarNotificacionEquipo(data, files, carpetaCliente, sheetUrl) {
@@ -4460,11 +4480,11 @@ function enviarNotificacionEquipo(data, files, carpetaCliente, sheetUrl) {
     ])
   );
 
-  GmailApp.sendEmail(
-    CONFIG.EMAIL_TO.join(','),
+  enviarNotificacion_(
+    destinatariosConCalidad_(),
     `Nuevo registro · ${data.razon_social} — ${data.sucursal}`,
     textoPlanoEquipo_(data, files, carpetaCliente, sheetUrl, contacto),
-    { htmlBody: htmlBody, name: CONFIG.COMPANY_NAME }
+    { htmlBody: htmlBody }
   );
 }
 
@@ -4596,7 +4616,7 @@ function enviarConfirmacionCliente(data, carpetaCliente, files) {
     `Atención a Clientes — teléfono: ${CONFIG.SUPPORT_PHONE} · WhatsApp: ${CONFIG.SUPPORT_WHATSAPP} · ${CONFIG.SUPPORT_EMAIL}`
   ].join('\n');
 
-  GmailApp.sendEmail(emailCliente, `Recibimos su información · ${CONFIG.COMPANY_NAME}`, textoPlano, { htmlBody: htmlCliente, name: CONFIG.COMPANY_NAME });
+  enviarNotificacion_(emailCliente, `Recibimos su información · ${CONFIG.COMPANY_NAME}`, textoPlano, { htmlBody: htmlCliente });
 }
 
 function enviarEmailSimpleFallback(data, carpetaCliente, sheetUrl) {
@@ -4604,7 +4624,7 @@ function enviarEmailSimpleFallback(data, carpetaCliente, sheetUrl) {
   const contacto = contactoWhatsAppCliente_(data);
   let body = `NUEVO PERFIL DE DATOS RECIBIDO\nCliente: ${data.razon_social}\nSucursal: ${data.sucursal}\nRFC: ${data.rfc}\nCarpeta Drive: ${carpetaCliente.getUrl()}`;
   if (contacto) body += `\n\nContactar por WhatsApp: ${contacto.url}\n\n${contacto.mensaje}`;
-  GmailApp.sendEmail(CONFIG.EMAIL_TO.join(','), subject, body);
+  enviarNotificacion_(destinatariosConCalidad_(), subject, body, {});
 }
 /**
  * Envía ambos correos con datos ficticios a un solo destinatario, para
@@ -4643,7 +4663,9 @@ function probarCorreosRegistro(destinatario) {
 
   // Ambos correos se redirigen al destinatario de prueba.
   const destinosReales = CONFIG.EMAIL_TO.slice();
+  const calidadReal = CONFIG.EMAIL_CALIDAD.slice();
   CONFIG.EMAIL_TO = [correo];
+  CONFIG.EMAIL_CALIDAD = [];
   try {
     enviarNotificacionEquipo(dataPrueba, filesPrueba, carpetaFalsa, sheetUrlFalso);
     Utilities.sleep(1000);
@@ -4658,12 +4680,60 @@ function probarCorreosRegistro(destinatario) {
     enviarNotificacionEquipo(sinTelefono, [], carpetaFalsa, sheetUrlFalso);
   } finally {
     CONFIG.EMAIL_TO = destinosReales;
+    CONFIG.EMAIL_CALIDAD = calidadReal;
   }
   Logger.log('Correos de prueba enviados a ' + correo);
 }
 
 function enviarEmailEmergencia(error, logEntries) {
-  GmailApp.sendEmail(CONFIG.EMAIL_TO[0], 'ERROR CRÍTICO - Sistema v2', `Error: ${error.toString()}\n\nLOGS:\n${logEntries.join('\n')}`);
+  enviarNotificacion_(CONFIG.EMAIL_TO[0], 'ERROR CRÍTICO - Sistema v2', `Error: ${error.toString()}\n\nLOGS:\n${logEntries.join('\n')}`, {});
+}
+
+// ── Correos automáticos desde notificaciones@ ────────────────────────────
+// Equipo interno + calidad@, sin repetidos (registros nuevos y OT canceladas
+// o reprogramadas).
+function destinatariosConCalidad_() {
+  const vistos = {};
+  return CONFIG.EMAIL_TO.concat(CONFIG.EMAIL_CALIDAD || [])
+    .filter(c => { const k = String(c).toLowerCase(); if (!c || vistos[k]) return false; vistos[k] = true; return true; })
+    .join(',');
+}
+
+// '' si el alias no está dado de alta en "Enviar como"; se consulta una vez
+// por ejecución.
+let remitenteNotificacionesCache_ = null;
+function remitenteNotificaciones_() {
+  if (remitenteNotificacionesCache_ !== null) return remitenteNotificacionesCache_;
+  const remitente = CONFIG.NOTIFICACIONES.REMITENTE;
+  let ok = false;
+  try {
+    const r = remitente.toLowerCase();
+    ok = String(Session.getEffectiveUser().getEmail() || '').toLowerCase() === r ||
+      GmailApp.getAliases().map(a => String(a).toLowerCase()).indexOf(r) !== -1;
+  } catch (e) {
+    Logger.log('remitenteNotificaciones_: no se pudo revisar "Enviar como": ' + e.message);
+  }
+  if (!ok) Logger.log('Aviso: ' + remitente + ' no está en "Enviar como"; los correos salen de la cuenta dueña del script.');
+  remitenteNotificacionesCache_ = ok ? remitente : '';
+  return remitenteNotificacionesCache_;
+}
+
+/**
+ * Envía un correo automático desde notificaciones@ con respuesta al equipo.
+ * Si Gmail lo rechaza con ese remitente o con la respuesta múltiple, se envía
+ * como antes (cuenta dueña del script, sin replyTo) para no perder el aviso.
+ */
+function enviarNotificacion_(para, asunto, cuerpo, opciones) {
+  const base = Object.assign({}, opciones || {}, { name: CONFIG.NOTIFICACIONES.NOMBRE });
+  const completo = Object.assign({}, base, { replyTo: CONFIG.NOTIFICACIONES.REPLY_TO.join(',') });
+  const from = remitenteNotificaciones_();
+  if (from) completo.from = from;
+  try {
+    GmailApp.sendEmail(para, asunto, cuerpo, completo);
+  } catch (e) {
+    Logger.log('enviarNotificacion_: falló con ' + (from || 'la cuenta dueña') + ' (' + e.message + '); se reenvía como antes.');
+    GmailApp.sendEmail(para, asunto, cuerpo, base);
+  }
 }
 function formatFileSize(bytes) {
   if (!bytes || bytes === 0) return '0 B';
