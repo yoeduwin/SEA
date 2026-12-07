@@ -84,3 +84,13 @@ test('la lista con calidad@ no repite direcciones', () => {
   g.run("CONFIG.EMAIL_CALIDAD = ['calidad@ejecutivambiental.com', 'Operaciones@ejecutivambiental.com'];");
   assert.equal(g.ctx.destinatariosConCalidad_(), CON_CALIDAD);
 });
+
+test('aprobación pendiente de baja de cliente: sale de notificaciones@', () => {
+  const g = conAlias();
+  g.ctx.notificarBajaCliente_({ tipo: 'ELIMINAR', rfc: 'EMP010101AB1', solicito: 'capturista@ejecutivambiental.com',
+    razon_social: 'EMPRESA DEMO', sucursal: 'Matriz', motivo: 'Prueba', detalle: 'x' }, ['DIRECCION', 'OPERACIONES']);
+  assert.equal(g.enviados.length, 1);
+  assert.equal(g.enviados[0].o.from, NOTIF);
+  assert.equal(g.enviados[0].o.replyTo, EQUIPO);
+  assert.match(g.enviados[0].subject, /Aprobación pendiente: eliminar cliente/);
+});

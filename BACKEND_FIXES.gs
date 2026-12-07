@@ -1483,13 +1483,13 @@ function notificarBajaCliente_(solicitud, faltan) {
   const para = faltan.map(p => p === 'DIRECCION' ? ap.direccion : ap.operaciones).join(',');
   const accion = solicitud.tipo === 'REACTIVAR' ? 'reactivar' : (solicitud.tipo === 'DESACTIVAR' ? 'desactivar' : 'eliminar');
   try {
-    GmailApp.sendEmail(para,
+    enviarNotificacion_(para,
       `Aprobación pendiente: ${accion} cliente · ${solicitud.rfc || 'SIN RFC'}`,
       `${solicitud.solicito} solicitó ${accion} el cliente ${solicitud.razon_social} / ${solicitud.sucursal} (RFC ${solicitud.rfc || '-'}).\n` +
       `Motivo: ${solicitud.motivo}${solicitud.conserva ? ' (se conserva: ' + solicitud.conserva + ')' : ''}\n` +
       `Detalle: ${solicitud.detalle}\n\n` +
       `Revísela en el Panel de Control (SEADB) → pestaña "Clientes". Se aplica cuando aprueban dirección y operaciones.`,
-      { name: CONFIG.COMPANY_NAME });
+      {});
   } catch (e) { Logger.log('notificarBajaCliente_: ' + e.message); }
 }
 

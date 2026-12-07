@@ -1137,6 +1137,7 @@ Los acuses, avisos internos y alertas salen de `notificaciones@ejecutivambiental
 | Nuevo registro PAIC / SEAPD | Equipo (`EMAIL_TO`) + `calidad@` |
 | Cambios de cliente por aprobar | Equipo (`EMAIL_TO`) |
 | OT cancelada o reprogramada | Equipo (`EMAIL_TO`) + `calidad@` |
+| Aprobación pendiente de baja de cliente (SEADB) | Aprobadores que faltan (dirección / operaciones) |
 | Alerta de usuario desactivado / Error crítico | `direccion.general@` |
 
 **No cambian:** la OT al cliente (sigue saliendo de `operaciones@`, ver 8.6), el código del Portal de Clientes (`PORTAL/`) y los avisos de respaldo (`RESPALDO.gs`), que son proyectos aparte.
