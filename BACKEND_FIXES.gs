@@ -1343,6 +1343,33 @@ function sucursalActivaEnMaestro_(rfc, sucursal, razonSocial) {
   return buscarFilaClienteExistente_(datos, String(rfc || '').toUpperCase().trim() || 'SIN_RFC', sucursal, razonSocial) !== -1;
 }
 
+// ¿Esta sucursal fue dada de baja (desactivada o eliminada) y no tiene ningún
+// registro activo? Lo usa fase2_RegistrarOT: un formulario de SEAOT abierto
+// antes de aprobarse la baja no debe poder registrarle una OT nueva.
+// Los clientes históricos que nunca estuvieron en el maestro no se afectan:
+// solo cuenta una baja aplicada en CLIENTES_ELIMINADOS.
+// @returns {string} estatus de la baja ('DESACTIVADO' | 'ELIMINADO') o ''.
+function sucursalDadaDeBaja_(rfc, sucursal, razonSocial) {
+  const hoja = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(BAJAS_CLIENTE_.SHEET);
+  if (!hoja) return '';
+  const r = String(rfc || '').toUpperCase().trim();
+  const sinRfc = !r || r === 'SIN_RFC';
+  const razon = normalizarValorCliente_(razonSocial);
+  const bajas = hoja.getDataRange().getDisplayValues();
+  let estatus = '';
+  for (let i = 1; i < bajas.length; i++) {
+    const b = bajas[i];
+    if (['DESACTIVADO', 'ELIMINADO'].indexOf(b[CB_.ESTATUS]) === -1) continue;
+    if (String(b[CB_.RFC]).toUpperCase().trim() !== (sinRfc ? 'SIN_RFC' : r) && !(sinRfc && !String(b[CB_.RFC]).trim())) continue;
+    if (sinRfc && normalizarValorCliente_(b[CB_.RAZON]) !== razon) continue;
+    if (!mismaSucursal_(b[CB_.SUCURSAL], sucursal)) continue;
+    estatus = b[CB_.ESTATUS];
+    break;
+  }
+  if (!estatus) return '';
+  return sucursalActivaEnMaestro_(rfc, sucursal, razonSocial) ? '' : estatus;
+}
+
 // Registro original con fechas marcadas, para restaurarlo tal cual.
 function serializarFilaCliente_(fila) {
   return JSON.stringify(fila.slice(0, COLUMNAS_CLIENTES_).map(v =>
@@ -1792,6 +1819,18 @@ function fase2_RegistrarOT(data) {
       success: false,
       code: 'FOLIO_DUPLICADO',
       error: 'El folio ' + data.ot_folio + ' ya está registrado. Usa el siguiente sugerido.'
+    };
+  }
+  // Cliente dado de baja (SEADB → Clientes) sin registro activo: no admite OT
+  // nuevas aunque el formulario se haya cargado antes de aprobarse la baja.
+  const bajaCliente = sucursalDadaDeBaja_(data.rfc, data.sucursal, data.cliente_razon_social);
+  if (bajaCliente) {
+    return {
+      success: false,
+      code: 'CLIENTE_DADO_DE_BAJA',
+      error: 'Este cliente/sucursal está ' + (bajaCliente === 'DESACTIVADO' ? 'desactivado' : 'eliminado') +
+        ' (SEADB → Clientes). No se pueden registrarle OT nuevas' +
+        (bajaCliente === 'DESACTIVADO' ? '; si volvió a operar, solicita su reactivación.' : '.')
     };
   }
   // No confiar a ciegas en el enlace recibido: sólo se acepta si resuelve a

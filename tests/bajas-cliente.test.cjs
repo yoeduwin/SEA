@@ -266,3 +266,37 @@ test('reactivar no tapa un registro nuevo de la misma sucursal (al solicitar ni 
   const rx2 = e.g.ctx.solicitarReactivacionCliente_({ id_baja: s.id, detalle: 'Reabrió la planta', _skipEmail: true }, OTRO);
   assert.equal(rx2.success, false); assert.match(rx2.error, /registro activo/);
 });
+
+test('no se registra una OT nueva para un cliente dado de baja (formulario abierto antes)', () => {
+  const e = escenario();
+  const ot = e.g.sheets.ORDENES_TRABAJO._data[1];
+  ot[11] = 'FINALIZADO';
+  const datosOt = (suc) => ({ ot_folio: 'OTB2612-0099', tipo_orden: 'OTB', nom_servicio: 'NOM-035-STPS-2018',
+    cliente_razon_social: 'EMPRESA DEMO SA DE CV', sucursal: suc, rfc: 'EMP010101AB1', link_drive_cliente: e.g.suc.getUrl() });
+  // Planta Norte es la única fila de su sucursal: se desactiva.
+  const s = e.solicitar({ huella: e.huella('Planta Norte'), motivo: 'CERRO', detalle: 'La planta cerró en octubre' });
+  e.resolver(s.id, 'APROBAR', DIR); e.resolver(s.id, 'APROBAR', OPS);
+  const r = e.g.ctx.fase2_RegistrarOT(datosOt('Planta Norte'));
+  assert.equal(r.success, false); assert.equal(r.code, 'CLIENTE_DADO_DE_BAJA');
+  assert.match(r.error, /desactivado.*reactivación/);
+  assert.equal(e.g.sheets.ORDENES_TRABAJO._data.length, 2, 'no se escribió la OT');
+  // Otra sucursal activa no se ve afectada por esta regla.
+  assert.equal(e.g.ctx.sucursalDadaDeBaja_('EMP010101AB1', 'Planta Sur', 'EMPRESA DEMO SA DE CV'), '');
+  // Si la sucursal vuelve a tener un registro activo, admite OT de nuevo.
+  const D = e.g.sheets.CLIENTES_MAESTRO._data;
+  const nuevo = D[1].slice(); nuevo[2] = 'Planta Norte'; nuevo[0] = '05/12/2026'; D.push(nuevo);
+  assert.equal(e.g.ctx.sucursalDadaDeBaja_('EMP010101AB1', 'Planta Norte', 'EMPRESA DEMO SA DE CV'), '');
+});
+
+test('duplicado eliminado: el registro conservado sigue admitiendo OT', () => {
+  const e = escenario();
+  const s = e.solicitar({ huella: e.huella('Planta Sur', '03/11/2026'), motivo: 'DUPLICADO', detalle: 'Se registró dos veces',
+    conserva_huella: e.huella('Planta Sur', '02/11/2026') });
+  e.resolver(s.id, 'APROBAR', DIR); e.resolver(s.id, 'APROBAR', OPS);
+  assert.equal(e.g.ctx.sucursalDadaDeBaja_('EMP010101AB1', 'Planta Sur', 'EMPRESA DEMO SA DE CV'), '');
+});
+
+test('cliente histórico sin bajas no se ve afectado', () => {
+  const e = escenario();
+  assert.equal(e.g.ctx.sucursalDadaDeBaja_('HIS010101AA1', 'Matriz', 'HISTORICO SA'), '');
+});
