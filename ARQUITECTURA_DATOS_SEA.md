@@ -162,6 +162,10 @@ Debe usarse para:
 
 No debe recibir información operativa de informes, envíos o cierres.
 
+## 3.4 Bajas de clientes (ESTADO ACTUAL)
+
+Un cliente/sucursal se puede **desactivar** (cerró operaciones) o **eliminar** (registro erróneo o duplicado) desde SEADB → «Clientes», solo con la aprobación de **dirección y operaciones**. Al aplicarse, la fila sale de `CLIENTES_MAESTRO` y se conserva completa en la hoja `CLIENTES_ELIMINADOS`; el contrato de 22 columnas no cambia. No se permite con OT abiertas. Las OTs e informes históricos conservan su RFC y razón social; la carpeta de Drive no se toca.
+
 ---
 
 # 4. Base `ORDENES_TRABAJO`

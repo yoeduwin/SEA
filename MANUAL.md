@@ -521,6 +521,37 @@ El cierre lo hace el programa local de envío de informes (**EjecutivaEnvios**: 
 
 ---
 
+
+#### Pestaña «👥 Clientes»: dar de baja clientes
+
+Sirve para quitar del maestro (`CLIENTES_MAESTRO`) un cliente o sucursal que **cerró operaciones**, que se **registró con error** y no se puede corregir, o que está **duplicado**.
+
+| Motivo | Acción | Se puede revertir |
+|---|---|---|
+| Cerró operaciones | **Desactivar** | Sí: «Solicitar reactivación» (también con doble aprobación) |
+| Registro erróneo | **Eliminar** | Solo restaurando a mano desde `CLIENTES_ELIMINADOS` |
+| Duplicado | **Eliminar**, indicando cuál registro se conserva | Igual que el anterior |
+
+**Doble aprobación obligatoria.** Cualquier usuario con acceso a SEADB puede **solicitar** la baja (motivo + detalle de al menos 10 caracteres). Solo se aplica cuando aprueban **dirección** y **operaciones**, dos cuentas distintas. Si quien solicita es una de ellas, su solicitud cuenta como su aprobación. Cualquiera de las dos puede **rechazar**. El servidor exige estas reglas; la pantalla solo muestra los botones que corresponden a cada quien.
+
+| Papel | Cuenta (por defecto) | Script Property para cambiarla |
+|---|---|---|
+| Dirección | `eduwin.ejecutiva@gmail.com` | `SEA_APROBADOR_DIRECCION` |
+| Operaciones | `operaciones.ejecutivamx@gmail.com` | `SEA_APROBADOR_OPERACIONES` |
+
+Al crearse una solicitud, se avisa por correo a quien falte por aprobar. La pestaña muestra un contador rojo con las solicitudes pendientes.
+
+**Reglas:**
+
+- No se puede dar de baja un cliente con **OT abiertas** (estatus distinto de ENTREGADO, FINALIZADO o CANCELADO). Si una OT se reabre entre las dos aprobaciones, la baja no se aplica; cuando se cierre, «↻ Aplicar de nuevo» la aplica.
+- Al aplicarse, la fila **sale del maestro** y queda completa en la hoja **`CLIENTES_ELIMINADOS`** (se crea sola) con tipo, motivo, detalle, quién solicitó, quién aprobó, fechas y el registro original. El maestro conserva sus 22 columnas.
+- Un cliente dado de baja ya no aparece en búsquedas de SEAOT ni en los portales. Si vuelve a registrarse desde un portal, entra como registro nuevo.
+- La **carpeta de Drive no se toca**.
+- Cada fila se identifica por una huella de su contenido, no por su número de fila. Si el registro se edita después de solicitar la baja, la solicitud queda **OBSOLETA** y no borra nada.
+- Todo queda en `AUDITORIA` (`SOLICITAR_BAJA_CLIENTE`, `APROBAR_BAJA_CLIENTE`, `RECHAZAR_BAJA_CLIENTE`, `DESACTIVAR_CLIENTE`, `ELIMINAR_CLIENTE`, `REACTIVAR_CLIENTE`).
+
+La búsqueda de la pestaña ignora acentos, puntuación y la forma societaria («S.A. de C.V.», «SC»…), y busca por razón social, sucursal o RFC con varias palabras.
+
 ### 3.5 PAIC — Portal de Asesores y Consultores
 
 **Archivo:** `PAIC.html`
@@ -617,6 +648,10 @@ Los datos propios del expediente —número de informe, estatus interno y enlace
 Registro automático de todos los cambios de estatus. Se crea automáticamente al primer cambio. Campos: Timestamp, Usuario, Acción, OT, Campo, Valor Anterior, Valor Nuevo.
 
 Además del backend, el programa local EjecutivaEnvios escribe en esta hoja con la acción `CIERRE_POR_ENVIO_PYTHON` (campos `estatus_informe`, `estatus_externo` y `fecha_real_entrega`). Ver [Cierre automático por envío digital](#cierre-automático-por-envío-digital). Los encabezados deben conservar exactamente este orden: si cambian, el programa no escribe el cierre.
+
+### 4.5 Hoja CLIENTES_ELIMINADOS
+
+Se crea sola con la primera solicitud de baja (SEADB → Clientes). Guarda solicitudes y bajas aplicadas: ID, Fecha solicitud, Tipo (`DESACTIVAR`/`ELIMINAR`/`REACTIVAR`), Motivo, Detalle, RFC, Sucursal, Razón social, Se conserva (duplicado), Solicitó, Aprobó dirección, Fecha dirección, Aprobó operaciones, Fecha operaciones, Estatus (`PENDIENTE`, `DESACTIVADO`, `ELIMINADO`, `REACTIVADO`, `APLICADA`, `RECHAZADA`, `OBSOLETA`), Fecha aplicación, Rechazó, Baja reactivada (ID), Huella y Registro original (JSON con las 22 columnas). No se edita a mano salvo para restaurar un eliminado.
 
 ---
 
@@ -930,6 +965,10 @@ Estas funciones son invocadas desde `doPost()` después de validar autenticació
 | `getInformesEnviados` | GOOGLE | SEADB |
 | `updateEstatus` | GOOGLE | SEADB |
 | `updateResponsable` | GOOGLE | SEADB |
+| `listarClientesBajas` | GOOGLE | SEADB |
+| `solicitarBajaCliente` | GOOGLE | SEADB |
+| `solicitarReactivacionCliente` | GOOGLE | SEADB |
+| `resolverBajaCliente` | GOOGLE | SEADB (solo cuentas de dirección u operaciones) |
 | `verificarAcceso` | GOOGLE | Todos los internos |
 
 ### 7.3 Archivos de autenticación frontend
@@ -1146,6 +1185,8 @@ Cambiar la celda `Activo` de `TRUE` a `FALSE`. El sistema bloqueará el acceso e
 | `operaciones.ejecutivamx@gmail.com` | Operador Operaciones | operador |
 | `calidad.ejecutivamx@gmail.com` | Aux. Operador Calidad | auxiliar_operador |
 
+> Las bajas de clientes no dependen del rol: las aprueban las cuentas de dirección y operaciones definidas en `SEA_APROBADOR_DIRECCION` / `SEA_APROBADOR_OPERACIONES` (ver SEADB → «Clientes»).
+
 ---
 
 ## 11. Pruebas Automatizadas
@@ -1213,6 +1254,8 @@ El Spreadsheet de staging debe conservar los contratos `CLIENTES_MAESTRO` A–V,
 4. El runner realiza limpieza previa y final. Elimina filas de prueba en CLIENTES, ORDENES, INFORMES y AUDITORIA, y envía sus carpetas de staging —incluida `01_Cliente`— a la papelera.
 
 Cada `runTest_E01` … `runTest_E19` vuelve a comprobar el guard de staging cuando se ejecuta individualmente.
+
+**Pruebas locales con Node (carpeta `tests/`):** `node --test tests/*.test.cjs`. Usan un simulador de Apps Script (`tests/gas-simulador.cjs`) y, las de pantallas, Playwright con Chromium; no tocan hojas ni correos reales. Incluyen `bajas-cliente.test.cjs` (reglas de doble aprobación en el servidor) y `seadb-clientes.test.cjs` (pestaña Clientes contra el servidor simulado).
 
 ### 11.5 Datos reservados para pruebas
 
