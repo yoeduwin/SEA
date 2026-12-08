@@ -875,40 +875,56 @@ function fase1_RegistrarCliente(data) {
       }
     }
 
+    // 0. ¿Ya existe esta sucursal en el maestro? Entonces su carpeta es la que
+    // tiene registrada: así un cliente SIN_RFC cuya razón social se cambió
+    // (aprobada en SEAOT) no termina con otra carpeta ni pierde su historial.
+    const allData = sheet.getDataRange().getValues();
+    const rowIndex = buscarFilaClienteExistente_(allData, rfcClean, sucursalOriginal, data.razon_social);
+    let carpetaCliente = null;
+    if (rowIndex > -1) {
+      const registrada = getFolderByDriveLinkSafe_(allData[rowIndex - 1][CL.LINK_DRIVE]);
+      if (registrada && !(typeof registrada.isTrashed === 'function' && registrada.isTrashed())) {
+        carpetaCliente = registrada;
+        addLog(`Carpeta registrada en el maestro: ${registrada.getName()}`);
+      }
+    }
+
     // 1. LÓGICA DE CARPETA PADRE (Empresa)
     // El RFC es la identidad estable. Si la razón social cambió, reutilizamos la
     // carpeta existente del RFC y no fragmentamos el historial en otra carpeta.
     const parentFolderName = `${rfcClean} - ${companyClean}`;
     let parentFolder = null;
-    const pIter = folderRaiz.getFoldersByName(parentFolderName);
-    if (pIter.hasNext()) {
-      parentFolder = pIter.next();
-      addLog(`Carpeta Padre encontrada: ${parentFolderName}`);
-    } else if (canReuseParentByRfc_(rfcClean)) {
-      // SIN_RFC es un centinela compartido, no una identidad estable. Para ese
-      // caso sólo se reutiliza la coincidencia exacta RFC+empresa.
-      const allParents = folderRaiz.getFolders();
-      while (allParents.hasNext()) {
-        const candidate = allParents.next();
-        if (isParentFolderForRfc_(candidate.getName(), rfcClean)) {
-          parentFolder = candidate;
-          addLog(`Carpeta Padre reutilizada por RFC: ${candidate.getName()}`);
-          break;
+    if (!carpetaCliente) {
+      const pIter = folderRaiz.getFoldersByName(parentFolderName);
+      if (pIter.hasNext()) {
+        parentFolder = pIter.next();
+        addLog(`Carpeta Padre encontrada: ${parentFolderName}`);
+      } else if (canReuseParentByRfc_(rfcClean)) {
+        // SIN_RFC es un centinela compartido, no una identidad estable. Para ese
+        // caso sólo se reutiliza la coincidencia exacta RFC+empresa.
+        const allParents = folderRaiz.getFolders();
+        while (allParents.hasNext()) {
+          const candidate = allParents.next();
+          if (isParentFolderForRfc_(candidate.getName(), rfcClean)) {
+            parentFolder = candidate;
+            addLog(`Carpeta Padre reutilizada por RFC: ${candidate.getName()}`);
+            break;
+          }
         }
       }
-    }
-    if (!parentFolder) {
-      parentFolder = folderRaiz.createFolder(parentFolderName);
-      addLog(`Carpeta Padre creada: ${parentFolderName}`);
-    }
-
-    // 2. LÓGICA DE CARPETA HIJO (Sucursal)
-    let carpetaCliente = buscarSubcarpetaSucursal_(parentFolder, sucursalOriginal);
-    if (carpetaCliente) {
-      addLog(`Carpeta Sucursal encontrada: ${carpetaCliente.getName()}`);
-    } else {
-      carpetaCliente = parentFolder.createFolder(branchClean);
-      addLog(`Carpeta Sucursal creada: ${branchClean}`);
+      if (!parentFolder) {
+        parentFolder = folderRaiz.createFolder(parentFolderName);
+        addLog(`Carpeta Padre creada: ${parentFolderName}`);
+      }
+  
+      // 2. LÓGICA DE CARPETA HIJO (Sucursal)
+      carpetaCliente = buscarSubcarpetaSucursal_(parentFolder, sucursalOriginal);
+      if (carpetaCliente) {
+        addLog(`Carpeta Sucursal encontrada: ${carpetaCliente.getName()}`);
+      } else {
+        carpetaCliente = parentFolder.createFolder(branchClean);
+        addLog(`Carpeta Sucursal creada: ${branchClean}`);
+      }
     }
 
     // 3. Perfil del cliente. No movemos archivos históricos: sólo las nuevas
@@ -920,8 +936,6 @@ function fase1_RegistrarCliente(data) {
 
     // 4. REGISTRAR O ACTUALIZAR EN CLIENTES_MAESTRO (22 Columnas)
     const rowData = construirFilaCliente_(data, carpetaCliente.getUrl());
-    const allData = sheet.getDataRange().getValues();
-    const rowIndex = buscarFilaClienteExistente_(allData, rfcClean, sucursalOriginal, data.razon_social);
     // En PAIC, nombre_solicitante es el asesor que envía, no el contacto del
     // cliente: al actualizar una sucursal no debe tocar ese campo del maestro.
     if (esPaic && rowIndex > -1) rowData[CL.SOLICITANTE] = '';

@@ -245,3 +245,22 @@ test('una copia que quedó en proceso nunca se toma como perfil vigente', () => 
   carpeta._agregarPerfil('[EN PROCESO] 261201_Perfil_EMPRESA DEMO_Planta Norte', {}, new Date('2026-12-01'));
   assert.equal(g.ctx.buscarPerfilVigente_(g.suc).archivo, perfil);
 });
+
+// ── Tercera revisión de Codex (PR #134) ──────────────────────────────────────
+function registrarDesdePortal(g, datos) {
+  // El perfil y el log de Drive no son parte de esta prueba.
+  g.run('generarPerfilSheet = function () { return "https://docs.google.com/spreadsheets/d/nuevo"; }; guardarLogEnDrive = function () {};');
+  return g.ctx.fase1_RegistrarCliente(Object.assign({ sucursal: 'Matriz', correo_informe: 'x0@demo.com', _skipEmail: true }, datos));
+}
+
+test('SIN_RFC renombrado: el siguiente registro desde el portal conserva su carpeta de Drive', () => {
+  const { g, pedir, pend } = dosSinRfc();
+  const linkAntes = g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA')[20];
+  pedir('TALLER ALFA', { razon_social: 'TALLER ALFA NUEVO' });
+  assert.equal(g.ctx.resolverCambioPendiente_({ id: pend()[0][0], decision: 'APROBAR' }, APRUEBA).success, true);
+  const r = registrarDesdePortal(g, { razon_social: 'TALLER ALFA NUEVO', rfc: '' });
+  assert.equal(r.success, true, r.error);
+  assert.equal(r.actualizado, true);
+  assert.equal(g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA NUEVO')[20], linkAntes, 'misma carpeta');
+  assert.equal(g.raiz.getFoldersByName('SIN_RFC - TALLER ALFA NUEVO').hasNext(), false, 'no se crea otra carpeta');
+});
