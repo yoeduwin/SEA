@@ -99,3 +99,15 @@ test('los cambios que llegan de los portales se siguen aprobando como antes', ()
   const id = pendientes(g)[0][0];
   assert.equal(g.ctx.resolverCambioPendiente_({ id, decision: 'APROBAR' }, APRUEBA).success, true);
 });
+
+test('el correo de informes debe traer al menos un correo válido (no solo separadores)', () => {
+  const { g, huella } = preparar();
+  for (const valor of [', ; ,', ';', ' , ']) {
+    const r = g.ctx.solicitarModificacionCliente_({ huella, motivo: MOTIVO, cambios: { correo_informe: valor } }, PIDE);
+    assert.equal(r.success, false, valor);
+    assert.match(r.error, /correo/i);
+  }
+  assert.equal(pendientes(g).length, 0);
+  const ok = g.ctx.solicitarModificacionCliente_({ huella, motivo: MOTIVO, cambios: { correo_informe: 'a@demo.com; b@demo.com' } }, PIDE);
+  assert.equal(ok.success, true, ok.error);
+});

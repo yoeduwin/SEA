@@ -1487,7 +1487,9 @@ function validarValorModificacion_(campo, valor) {
   if (valor.length > MODIF_CLIENTE_.MAX_VALOR) return 'es demasiado largo (máximo ' + MODIF_CLIENTE_.MAX_VALOR + ' caracteres)';
   if (!valor && MODIF_CLIENTE_.OBLIGATORIOS.indexOf(campo) !== -1) return 'no puede quedar vacío';
   if (campo === 'correo_informe') {
-    const malos = valor.split(/[,;]/).map(v => v.trim()).filter(v => v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
+    const partes = valor.split(/[,;]/).map(v => v.trim()).filter(v => v);
+    if (!partes.length) return 'debe tener al menos un correo';
+    const malos = partes.filter(v => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
     if (malos.length) return 'no es un correo válido (' + malos.join(', ') + ')';
   }
   return '';
