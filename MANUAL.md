@@ -170,7 +170,7 @@ El formulario incluye un modal de búsqueda por RFC para actualizar una sucursal
 Al actualizar una sucursal existente:
 - RFC y sucursal quedan fijos y los demás campos son opcionales: **un campo vacío conserva lo registrado**.
 - Los campos no críticos (dirección, giro, capacidades, turnos, responsable, etc.) se actualizan directo.
-- Los campos críticos (**razón social, representante legal, teléfono de la empresa, contacto/solicitante y correo para informes**) no se aplican: quedan en la hoja `CAMBIOS_PENDIENTES` y se avisa al equipo y al correo ya registrado del cliente. Un usuario interno los aprueba o rechaza en SEAOT → **🔔 Cambios pendientes**; cada decisión queda en `AUDITORIA`.
+- Los campos críticos (**razón social, representante legal, teléfono de la empresa, contacto/solicitante y correo para informes**) no se aplican: quedan en la hoja `CAMBIOS_PENDIENTES` y se avisa al equipo y al correo ya registrado del cliente. Un usuario interno los aprueba o rechaza en SEAOT → **🔔 Cambios pendientes**; cada decisión queda en `AUDITORIA`. Al aprobar, también se actualiza el Perfil de datos (ver «Perfil de datos al aprobar cambios» en 3.4).
 
 El mismo comportamiento aplica en PAIC.
 
@@ -563,10 +563,22 @@ El botón **✏️ Modificar** de cada sucursal abre sus datos actuales para cor
 - Se manda **solo lo que cambió**, con un motivo de al menos 10 caracteres. Razón social y correo para informes no pueden quedar vacíos; el correo se valida (admite varios separados por coma).
 - **No se aplica directo:** queda en `CAMBIOS_PENDIENTES` con origen `SEADB · <motivo>` y se aprueba en SEAOT → **🔔 Cambios pendientes**, igual que los cambios que llegan de los portales. Lo aprueba **una persona distinta** a quien lo pidió; quien lo pidió sí puede rechazarlo para cancelarlo.
 - Se avisa al equipo (`EMAIL_TO`) desde notificaciones@. **No se avisa al cliente.**
-- Se escribe en `CLIENTES_MAESTRO`, que es el dato vigente. El **Perfil de datos** de la carpeta de Drive es la copia de lo que el cliente envió al registrarse y no se modifica.
+- Se escribe en `CLIENTES_MAESTRO` y se actualiza el **Perfil de datos** (ver abajo).
 - Si un dato ya tiene un cambio pendiente, la ventana lo indica. Al aprobar uno, los demás pendientes del mismo dato quedan **OBSOLETOS**.
 - Si la sucursal tiene un registro duplicado más reciente, no se puede pedir la modificación hasta resolver el duplicado.
 - Queda en `AUDITORIA` (`SOLICITAR_MODIFICACION_CLIENTE` y, al resolver, `APROBAR_CAMBIO_CLIENTE` / `RECHAZAR_CAMBIO_CLIENTE`).
+
+#### Perfil de datos al aprobar cambios
+
+Cada vez que se aprueba en SEAOT un cambio de cliente (venga de SEADB, PAIC o SEAPD):
+
+1. Se busca el **Perfil de datos vigente** de la sucursal: el más reciente sin el prefijo `[OBSOLETO]`, primero en `/Sucursal/01_Cliente` y, para clientes históricos, en la carpeta de la sucursal.
+2. Se hace una **copia** en la misma carpeta (`aaMMdd_Perfil_<empresa>_<sucursal>`) y en ella se cambian **solo los datos aprobados**. Cada celda cambiada lleva una nota: «Actualizado el … por … · antes: …». Todo lo demás del perfil se conserva, también lo que no está en el maestro (actividad, proceso, fechas preferidas, NOM-020, testigos).
+3. El perfil anterior se renombra **`[OBSOLETO] …`**. No se borra.
+
+**«Aprobar todos» / «Rechazar todos»:** cuando un cliente tiene varios cambios pendientes, SEAOT muestra estos botones arriba de la lista. Aprobar todos genera **un solo** perfil nuevo; aprobar uno por uno genera una copia por cada dato. Si alguno ya no aplica (por ejemplo, ya fue resuelto), se informa y los demás se aplican.
+
+Si no hay carpeta, no hay perfil, el dato no aparece en el perfil (p. ej. asesor/consultor) o Drive falla, **la aprobación en el maestro se hace igual** y SEAOT lo indica arriba de la lista. Queda en `AUDITORIA` como `ACTUALIZAR_PERFIL_CLIENTE`.
 
 ### 3.5 PAIC — Portal de Asesores y Consultores
 
@@ -1316,7 +1328,7 @@ El Spreadsheet de staging debe conservar los contratos `CLIENTES_MAESTRO` A–V,
 
 Cada `runTest_E01` … `runTest_E19` vuelve a comprobar el guard de staging cuando se ejecuta individualmente.
 
-**Pruebas locales con Node (carpeta `tests/`):** `node --test tests/*.test.cjs`. Usan un simulador de Apps Script (`tests/gas-simulador.cjs`) y, las de pantallas, Playwright con Chromium; no tocan hojas ni correos reales. Incluyen `bajas-cliente.test.cjs` (reglas de doble aprobación en el servidor), `modificacion-cliente.test.cjs` (modificaciones desde SEADB) y `seadb-clientes.test.cjs` (pestaña Clientes contra el servidor simulado).
+**Pruebas locales con Node (carpeta `tests/`):** `node --test tests/*.test.cjs`. Usan un simulador de Apps Script (`tests/gas-simulador.cjs`) y, las de pantallas, Playwright con Chromium; no tocan hojas ni correos reales. Incluyen `bajas-cliente.test.cjs` (reglas de doble aprobación en el servidor), `modificacion-cliente.test.cjs` (modificaciones desde SEADB), `perfil-actualizado.test.cjs` (copia del Perfil de datos al aprobar), `seaot-cambios.test.cjs` (Cambios pendientes en SEAOT) y `seadb-clientes.test.cjs` (pestaña Clientes contra el servidor simulado).
 
 ### 11.5 Datos reservados para pruebas
 

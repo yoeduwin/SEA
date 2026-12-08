@@ -1,0 +1,146 @@
+// Perfil de datos al día después de aprobar cambios de un cliente.
+// Ejecutar: node --test tests/perfil-actualizado.test.cjs
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { crear } = require('./gas-simulador.cjs');
+
+const PIDE = 'aclientes@ejecutivambiental.com';
+const APRUEBA = 'operaciones@ejecutivambiental.com';
+const MOTIVO = 'El cliente pidió actualizar sus datos por correo.';
+const ORIGINAL = '261101_Perfil_EMPRESA DEMO_Planta Norte';
+
+function preparar({ conPerfil = true, enRaiz = false } = {}) {
+  const g = crear({ aliases: ['notificaciones@ejecutivambiental.com'] });
+  g.run('registrarAuditoria_ = function () {};');
+  const carpeta = enRaiz ? g.suc : g.suc.createFolder('01_Cliente');
+  const perfil = conPerfil ? carpeta._agregarPerfil(ORIGINAL,
+    { D5: 'EMPRESA DEMO SA DE CV', D30: 'compras@cliente-demo.com', D17: 'Fabricación de piezas' }, new Date('2026-11-01')) : null;
+  const huella = g.ctx.huellaFilaCliente_(g.sheets.CLIENTES_MAESTRO._data[1].map(v => String(v)));
+  const pedir = cambios => g.ctx.solicitarModificacionCliente_({ huella, motivo: MOTIVO, cambios }, PIDE);
+  const ids = () => g.sheets.CAMBIOS_PENDIENTES._data.slice(1).filter(f => f[11] === 'PENDIENTE').map(f => f[0]);
+  return { g, carpeta, perfil, pedir, ids };
+}
+const nombres = carpeta => carpeta._files.map(f => f.getName());
+const vigentes = carpeta => carpeta._files.filter(f => !f.getName().startsWith('[OBSOLETO]'));
+
+test('aprobar un cambio: copia el perfil, cambia solo ese dato con nota y marca el anterior como obsoleto', () => {
+  const { g, carpeta, perfil, pedir, ids } = preparar();
+  pedir({ correo_informe: 'informes@cliente-demo.com' });
+  const r = g.ctx.resolverCambioPendiente_({ id: ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.success, true);
+  assert.equal(r.perfil[0].estado, 'ACTUALIZADO');
+  assert.equal(perfil.getName(), '[OBSOLETO] ' + ORIGINAL);
+  const nuevo = vigentes(carpeta);
+  assert.equal(nuevo.length, 1);
+  assert.match(nuevo[0].getName(), /_Perfil_EMPRESA DEMO_Planta Norte$/); // fecha yyMMdd en Apps Script
+  assert.equal(nuevo[0]._valores.D30, 'informes@cliente-demo.com');
+  assert.equal(nuevo[0]._valores.D17, 'Fabricación de piezas', 'conserva lo que no está en el maestro');
+  assert.match(nuevo[0]._notas.D30, /por operaciones@ejecutivambiental\.com · antes: compras@cliente-demo\.com/);
+  assert.equal(perfil._valores.D30, 'compras@cliente-demo.com', 'el original no se modifica');
+});
+
+test('aprobar todos los cambios de un cliente genera un solo perfil nuevo', () => {
+  const { g, carpeta, pedir, ids } = preparar();
+  pedir({ correo_informe: 'informes@cliente-demo.com', razon_social: 'EMPRESA DEMO NUEVA SA DE CV', giro: 'Textil' });
+  const r = g.ctx.resolverCambiosCliente_({ ids: ids(), decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.success, true);
+  assert.equal(r.resueltos, 3);
+  assert.equal(r.perfil.length, 1);
+  const nuevo = vigentes(carpeta);
+  assert.equal(nuevo.length, 1);
+  assert.equal(carpeta._files.length, 2);
+  assert.equal(nuevo[0]._valores.D5, 'EMPRESA DEMO NUEVA SA DE CV');
+  assert.equal(nuevo[0]._valores.D15, 'Textil');
+  assert.match(nuevo[0].getName(), /_Perfil_EMPRESA DEMO NUEVA_Planta Norte$/);
+  assert.equal(g.sheets.CLIENTES_MAESTRO._data[1][8], 'informes@cliente-demo.com');
+});
+
+test('rechazar todos no toca el perfil', () => {
+  const { g, carpeta, pedir, ids } = preparar();
+  pedir({ correo_informe: 'informes@cliente-demo.com', giro: 'Textil' });
+  const r = g.ctx.resolverCambiosCliente_({ ids: ids(), decision: 'RECHAZAR' }, PIDE);
+  assert.equal(r.resueltos, 2);
+  assert.deepEqual(nombres(carpeta), [ORIGINAL]);
+});
+
+test('en lote: los que ya no aplican se informan y los demás se aplican', () => {
+  const { g, pedir, ids } = preparar();
+  pedir({ correo_informe: 'informes@cliente-demo.com', giro: 'Textil' });
+  const [a, b] = ids();
+  g.ctx.resolverCambioPendiente_({ id: a, decision: 'RECHAZAR' }, APRUEBA);
+  const r = g.ctx.resolverCambiosCliente_({ ids: [a, b], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.resueltos, 1);
+  assert.equal(r.errores.length, 1);
+  assert.match(r.errores[0], /ya fue resuelto/);
+});
+
+test('en lote: quien pidió no puede aprobar lo suyo', () => {
+  const { g, carpeta, pedir, ids } = preparar();
+  pedir({ correo_informe: 'informes@cliente-demo.com' });
+  const r = g.ctx.resolverCambiosCliente_({ ids: ids(), decision: 'APROBAR' }, PIDE);
+  assert.equal(r.success, false);
+  assert.match(r.error, /tú solicitaste/);
+  assert.deepEqual(nombres(carpeta), [ORIGINAL]);
+});
+
+test('cliente histórico con el perfil en la carpeta de la sucursal', () => {
+  const { g, carpeta, pedir, ids } = preparar({ enRaiz: true });
+  pedir({ giro: 'Textil' });
+  g.ctx.resolverCambioPendiente_({ id: ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(vigentes(carpeta).length, 1);
+  assert.equal(vigentes(carpeta)[0]._valores.D15, 'Textil');
+});
+
+test('usa el perfil más reciente que no esté obsoleto', () => {
+  const { g, carpeta, perfil, pedir, ids } = preparar();
+  const viejo = carpeta._agregarPerfil('250101_Perfil_EMPRESA DEMO_Planta Norte', { D30: 'viejo@cliente-demo.com' }, new Date('2025-01-01'));
+  pedir({ giro: 'Textil' });
+  g.ctx.resolverCambioPendiente_({ id: ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.match(perfil.getName(), /^\[OBSOLETO\]/);
+  assert.equal(viejo.getName(), '250101_Perfil_EMPRESA DEMO_Planta Norte', 'el viejo no se toca');
+  const nuevo = carpeta._files.find(f => f !== perfil && f !== viejo);
+  assert.equal(nuevo._valores.D30, 'compras@cliente-demo.com', 'parte del más reciente');
+});
+
+test('sin perfil o solo con datos que no están en el perfil: se aprueba igual y no se crea nada', () => {
+  let e = preparar({ conPerfil: false });
+  e.pedir({ giro: 'Textil' });
+  let r = e.g.ctx.resolverCambioPendiente_({ id: e.ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.success, true);
+  assert.equal(r.perfil[0].estado, 'SIN_PERFIL');
+  assert.equal(e.carpeta._files.length, 0);
+
+  e = preparar();
+  e.pedir({ asesor_consultor: 'Consultoría Demo' });
+  r = e.g.ctx.resolverCambioPendiente_({ id: e.ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.perfil[0].estado, 'SIN_DATOS_DE_PERFIL');
+  assert.deepEqual(nombres(e.carpeta), [ORIGINAL]);
+});
+
+test('si falla Drive, la aprobación en el maestro se conserva', () => {
+  const { g, perfil, pedir, ids } = preparar();
+  perfil.makeCopy = () => { throw new Error('Drive no disponible'); };
+  pedir({ correo_informe: 'informes@cliente-demo.com' });
+  const r = g.ctx.resolverCambioPendiente_({ id: ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.success, true);
+  assert.equal(r.perfil[0].estado, 'ERROR');
+  assert.equal(g.sheets.CLIENTES_MAESTRO._data[1][8], 'informes@cliente-demo.com');
+  assert.equal(perfil.getName(), ORIGINAL, 'no se marca obsoleto si no hubo copia');
+});
+
+test('los cambios que llegan de los portales también actualizan el perfil', () => {
+  const { g, carpeta } = preparar();
+  g.ctx.registrarCambiosPendientes_({ rfc: 'EMP010101AB1', sucursal: 'Planta Norte', razon_social: 'EMPRESA DEMO SA DE CV' },
+    [{ campo: 'correo_informe', etiqueta: 'Correo', anterior: 'compras@cliente-demo.com', nuevo: 'portal@cliente-demo.com' }],
+    'PAIC', { nombre_solicitante: 'Asesor', correo_acuse: 'asesor@demo.com' });
+  const id = g.sheets.CAMBIOS_PENDIENTES._data[1][0];
+  g.ctx.resolverCambioPendiente_({ id, decision: 'APROBAR' }, APRUEBA);
+  assert.equal(vigentes(carpeta)[0]._valores.D30, 'portal@cliente-demo.com');
+});
+
+test('la acción en lote exige sesión Google y módulo SEAOT', () => {
+  const { g } = preparar();
+  assert.equal(g.run('AUTH_MODE.resolverCambiosCliente'), 'GOOGLE');
+  assert.equal(g.run('ACTION_MODULE.resolverCambiosCliente'), 'SEAOT');
+  assert.match(g.ctx.resolverCambiosCliente_({ ids: [], decision: 'APROBAR' }, APRUEBA).error, /Solicitud inválida/);
+});

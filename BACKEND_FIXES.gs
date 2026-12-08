@@ -267,6 +267,7 @@ const AUTH_MODE = {
   buscarClienteNombre:    'GOOGLE',   // sólo SEAOT: la búsqueda por nombre permitiría listar la base completa
   getCambiosPendientes:   'GOOGLE',   // SEAOT: cambios críticos de clientes enviados desde portales públicos
   resolverCambioPendiente:'GOOGLE',
+  resolverCambiosCliente: 'GOOGLE',   // SEAOT: aprobar/rechazar todos los cambios de un cliente (un solo perfil nuevo)
   resolverCarpetaCliente:  'GOOGLE',   // resolución read-only para clientes históricos
   registrarOT:            'GOOGLE',
   getSiguienteFolioOT:    'GOOGLE',   // SEAOT: calcula el siguiente folio leyendo ORDENES_TRABAJO
@@ -318,6 +319,7 @@ const ACTION_MODULE = {
   resolverCarpetaCliente:  'SEAOT',
   getCambiosPendientes:   'SEAOT',
   resolverCambioPendiente:'SEAOT',
+  resolverCambiosCliente: 'SEAOT',
   registrarOT:            'SEAOT',
   getSiguienteFolioOT:    'SEAOT',
   listarOTsGestion:       'SEAOT',
@@ -764,6 +766,7 @@ function doPost(e) {
       case 'resolverCarpetaCliente': return output_(fase2_ResolverCarpetaCliente_(data.rfc, data.sucursal, data.razon_social || data.cliente));
       case 'getCambiosPendientes': return output_(getCambiosPendientes_());
       case 'resolverCambioPendiente': return output_(resolverCambioPendiente_(data, _usuario));
+      case 'resolverCambiosCliente': return output_(resolverCambiosCliente_(data, _usuario));
       case 'getTablero': return output_(fase4_GetTablero());
       case 'getTableroInf': return output_(fase4_GetTableroInf());
       case 'getOrdenes': return output_(getOrdenesSafe_());
@@ -1189,7 +1192,38 @@ function getCambiosPendientes_() {
   return { success: true, cambios: cambios };
 }
 
+// Aprueba o rechaza un cambio y, si se aprobó, deja el Perfil de datos al día.
 function resolverCambioPendiente_(data, usuario) {
+  const r = resolverUnCambio_(data, usuario);
+  if (!r.success) return r;
+  return { success: true, perfil: r.aplicado ? actualizarPerfilVigente_([r.aplicado], usuario) : [] };
+}
+
+// Todos los cambios pendientes de un cliente de una vez: un solo perfil nuevo
+// en lugar de uno por dato. Los que ya no aplican se informan y no detienen el resto.
+function resolverCambiosCliente_(data, usuario) {
+  const ids = (data && Array.isArray(data.ids) ? data.ids : []).map(v => String(v || '').trim()).filter(Boolean);
+  const decision = String((data && data.decision) || '').toUpperCase();
+  if (!ids.length || ids.length > 50 || ['APROBAR', 'RECHAZAR'].indexOf(decision) === -1) {
+    return { success: false, error: 'Solicitud inválida: se requieren de 1 a 50 cambios y decisión APROBAR o RECHAZAR.' };
+  }
+  const aplicados = [];
+  const errores = [];
+  let resueltos = 0;
+  ids.forEach(id => {
+    const r = resolverUnCambio_({ id: id, decision: decision }, usuario);
+    if (!r.success) { errores.push(r.error); return; }
+    resueltos++;
+    if (r.aplicado) aplicados.push(r.aplicado);
+  });
+  return {
+    success: resueltos > 0, resueltos: resueltos, errores: errores,
+    error: resueltos ? '' : errores.join(' '),
+    perfil: aplicados.length ? actualizarPerfilVigente_(aplicados, usuario) : []
+  };
+}
+
+function resolverUnCambio_(data, usuario) {
   const id = String((data && data.id) || '').trim();
   const decision = String((data && data.decision) || '').toUpperCase();
   if (!id || ['APROBAR', 'RECHAZAR'].indexOf(decision) === -1) {
@@ -1213,6 +1247,7 @@ function resolverCambioPendiente_(data, usuario) {
       String(cambio[CC_.ENVIADO_POR] || '').toLowerCase().trim() === String(usuario || '').toLowerCase().trim()) {
     return { success: false, error: 'No puedes aprobar una modificación que tú solicitaste. Pide a otra persona que la revise (o recházala para cancelarla).' };
   }
+  let aplicado = null;
   if (decision === 'APROBAR') {
     const def = CAMPOS_CLIENTE_PORTAL_.filter(c => c.campo === cambio[CC_.CAMPO])[0];
     if (!def) return { success: false, error: 'Campo no reconocido: ' + cambio[CC_.CAMPO] };
@@ -1231,6 +1266,12 @@ function resolverCambioPendiente_(data, usuario) {
     }
     sheetCl.getRange(fila, def.col + 1).setValue(textoSeguroSheet_(cambio[CC_.PROPUESTO]));
     registrarAuditoria_(usuario, 'APROBAR_CAMBIO_CLIENTE', ref, def.etiqueta, actual, cambio[CC_.PROPUESTO]);
+    aplicado = {
+      campo: def.campo, etiqueta: def.etiqueta, anterior: String(actual == null ? '' : actual), nuevo: cambio[CC_.PROPUESTO],
+      rfc: rfc, sucursal: String(cambio[CC_.SUCURSAL] || '').trim() || 'Matriz',
+      razon_vigente: def.campo === 'razon_social' ? cambio[CC_.PROPUESTO] : String(clientes[fila - 1][CL.RAZON_SOCIAL] || ''),
+      link_drive: String(clientes[fila - 1][CL.LINK_DRIVE] || '')
+    };
     // Las demás solicitudes pendientes del mismo campo partían del valor anterior.
     for (let i = 1; i < cambios.length; i++) {
       if (i !== filaCambio && cambios[i][CC_.ESTATUS] === 'PENDIENTE' && cambios[i][CC_.CAMPO] === cambio[CC_.CAMPO] &&
@@ -1243,7 +1284,7 @@ function resolverCambioPendiente_(data, usuario) {
     registrarAuditoria_(usuario, 'RECHAZAR_CAMBIO_CLIENTE', ref, cambio[CC_.ETIQUETA], cambio[CC_.ANTERIOR], cambio[CC_.PROPUESTO]);
   }
   marcarCambioResuelto_(sheetCambios, filaCambio, decision === 'APROBAR' ? 'APROBADO' : 'RECHAZADO', usuario);
-  return { success: true };
+  return { success: true, aplicado: aplicado };
 }
 
 // filaIdx es 0-based sobre getDataRange() (la fila 0 son los encabezados).
@@ -1253,6 +1294,87 @@ function marcarCambioResuelto_(sheetCambios, filaIdx, estatus, usuario) {
     textoSeguroSheet_(usuario || 'desconocido'),
     Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
   ]]);
+}
+
+// =========================================================================
+// PERFIL DE DATOS AL DÍA DESPUÉS DE APROBAR CAMBIOS
+// =========================================================================
+// El perfil tiene datos que no están en el maestro (actividad, proceso,
+// fechas preferidas, NOM-020, testigos), así que no se regenera: se copia el
+// perfil vigente, en la copia se cambian solo los datos aprobados (con una
+// nota del valor anterior) y el anterior se renombra "[OBSOLETO] ...".
+// Nunca bloquea la aprobación: si no hay carpeta o perfil, sólo se informa.
+const CELDAS_PERFIL_ = {
+  nombre_solicitante: 'D3', razon_social: 'D5', telefono_empresa: 'I7', representante_legal: 'D9',
+  direccion_evaluacion: 'D11', responsable: 'D13', telefono_responsable: 'I13', giro: 'D15',
+  registro_patronal: 'D19', capacidad_operacion: 'D21', capacidad_instalada: 'I21',
+  dias_turnos_horarios: 'D23', nombre_dirigido: 'D26', puesto_dirigido: 'D28', correo_informe: 'D30'
+};
+const PREFIJO_PERFIL_OBSOLETO_ = '[OBSOLETO] ';
+
+// Perfil más reciente que no esté marcado como obsoleto: primero en
+// /Sucursal/01_Cliente y, para clientes históricos, en la carpeta de la sucursal.
+function buscarPerfilVigente_(carpetaSucursal) {
+  const candidatos = [];
+  const revisar = carpeta => {
+    const it = carpeta.getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      const n = f.getName();
+      if (n.indexOf('_Perfil_') !== -1 && n.indexOf(PREFIJO_PERFIL_OBSOLETO_.trim()) !== 0 &&
+          f.getMimeType() === MimeType.GOOGLE_SHEETS) candidatos.push({ archivo: f, carpeta: carpeta });
+    }
+  };
+  const sub = carpetaSucursal.getFoldersByName('01_Cliente');
+  if (sub.hasNext()) revisar(sub.next());
+  revisar(carpetaSucursal);
+  candidatos.sort((a, b) => b.archivo.getDateCreated().getTime() - a.archivo.getDateCreated().getTime());
+  return candidatos[0] || null;
+}
+
+// aplicados: [{campo, etiqueta, anterior, nuevo, rfc, sucursal, razon_vigente, link_drive}]
+// @returns [{cliente, estado: ACTUALIZADO|SIN_DATOS_DE_PERFIL|SIN_CARPETA|SIN_PERFIL|ERROR, url?, error?}]
+function actualizarPerfilVigente_(aplicados, usuario) {
+  const grupos = {};
+  const orden = [];
+  aplicados.forEach(a => {
+    const k = a.rfc + ' | ' + a.sucursal;
+    if (!grupos[k]) { grupos[k] = []; orden.push(k); }
+    grupos[k].push(a);
+  });
+  return orden.map(k => {
+    const todos = grupos[k];
+    const ultimo = todos[todos.length - 1];
+    // Si un mismo dato se aprobó dos veces en el lote, vale el último.
+    const porCampo = {};
+    todos.forEach(a => { if (CELDAS_PERFIL_[a.campo]) porCampo[a.campo] = porCampo[a.campo] ? Object.assign({}, a, { anterior: porCampo[a.campo].anterior }) : a; });
+    const lista = Object.keys(porCampo).map(c => porCampo[c]);
+    if (!lista.length) return { cliente: k, estado: 'SIN_DATOS_DE_PERFIL' };
+    try {
+      const carpeta = getFolderByDriveLinkSafe_(ultimo.link_drive);
+      if (!carpeta) return { cliente: k, estado: 'SIN_CARPETA' };
+      const vigente = buscarPerfilVigente_(carpeta);
+      if (!vigente) return { cliente: k, estado: 'SIN_PERFIL' };
+      const nombre = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyMMdd') + '_Perfil_' +
+        cleanCompanyName(ultimo.razon_vigente || 'Cliente') + '_' + sanitizeFileName(ultimo.sucursal || 'Matriz');
+      const anteriorNombre = vigente.archivo.getName();
+      const copia = vigente.archivo.makeCopy(nombre, vigente.carpeta);
+      const libro = SpreadsheetApp.openById(copia.getId());
+      const hoja = libro.getSheetByName('PERFIL DE DATOS') || libro.getSheets()[0];
+      const cuando = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm');
+      lista.forEach(a => {
+        const celda = hoja.getRange(CELDAS_PERFIL_[a.campo]);
+        celda.setValue(textoSeguroSheet_(a.nuevo));
+        celda.setNote('Actualizado el ' + cuando + ' por ' + (usuario || 'desconocido') + ' · antes: ' + (a.anterior || '(vacío)'));
+      });
+      vigente.archivo.setName(PREFIJO_PERFIL_OBSOLETO_ + anteriorNombre);
+      registrarAuditoria_(usuario, 'ACTUALIZAR_PERFIL_CLIENTE', k, lista.map(a => a.etiqueta).join(', '), anteriorNombre, nombre);
+      return { cliente: k, estado: 'ACTUALIZADO', url: copia.getUrl() };
+    } catch (e) {
+      Logger.log('actualizarPerfilVigente_ ' + k + ': ' + e.message);
+      return { cliente: k, estado: 'ERROR', error: e.message };
+    }
+  });
 }
 
 // =========================================================================
