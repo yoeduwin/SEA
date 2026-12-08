@@ -916,7 +916,7 @@ function fase1_RegistrarCliente(data) {
         parentFolder = folderRaiz.createFolder(parentFolderName);
         addLog(`Carpeta Padre creada: ${parentFolderName}`);
       }
-  
+
       // 2. LÓGICA DE CARPETA HIJO (Sucursal)
       carpetaCliente = buscarSubcarpetaSucursal_(parentFolder, sucursalOriginal);
       if (carpetaCliente) {
@@ -924,6 +924,13 @@ function fase1_RegistrarCliente(data) {
       } else {
         carpetaCliente = parentFolder.createFolder(branchClean);
         addLog(`Carpeta Sucursal creada: ${branchClean}`);
+      }
+      // SIN_RFC: la carpeta encontrada por nombre puede ser de un cliente que
+      // después cambió su razón social. Un cliente nuevo no la comparte.
+      if (rfcClean === 'SIN_RFC' && carpetaAsignadaEnMaestro_(allData, carpetaCliente.getId())) {
+        const nombreAparte = `${parentFolderName} (${timestamp})`;
+        carpetaCliente = folderRaiz.createFolder(nombreAparte).createFolder(branchClean);
+        addLog(`La carpeta ya es de otro cliente; se creó ${nombreAparte}/${branchClean}`);
       }
     }
 
@@ -2242,6 +2249,14 @@ function getFolderByDriveLinkSafe_(link) {
   const id = extractDriveFolderId_(link);
   if (!id) return null;
   try { return DriveApp.getFolderById(id); } catch (e) { return null; }
+}
+
+// ¿Alguna fila del maestro tiene registrada esta carpeta?
+function carpetaAsignadaEnMaestro_(allData, folderId) {
+  for (let i = 1; i < allData.length; i++) {
+    if (extractDriveFolderId_(allData[i][CL.LINK_DRIVE]) === folderId) return true;
+  }
+  return false;
 }
 
 function canReuseParentByRfc_(rfc) {

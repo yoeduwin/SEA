@@ -264,3 +264,20 @@ test('SIN_RFC renombrado: el siguiente registro desde el portal conserva su carp
   assert.equal(g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA NUEVO')[20], linkAntes, 'misma carpeta');
   assert.equal(g.raiz.getFoldersByName('SIN_RFC - TALLER ALFA NUEVO').hasNext(), false, 'no se crea otra carpeta');
 });
+
+test('SIN_RFC renombrado: un registro nuevo con el nombre anterior no comparte su carpeta', () => {
+  const g = crear({ aliases: ['notificaciones@ejecutivambiental.com'] });
+  g.run('registrarAuditoria_ = function () {};');
+  assert.equal(registrarDesdePortal(g, { razon_social: 'TALLER ALFA', rfc: '' }).success, true);
+  const fila = () => g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER NUEVO');
+  const huella = g.ctx.huellaFilaCliente_(g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA').map(v => String(v)));
+  assert.equal(g.ctx.solicitarModificacionCliente_({ huella, motivo: MOTIVO, cambios: { razon_social: 'TALLER NUEVO' } }, PIDE).success, true);
+  const id = g.sheets.CAMBIOS_PENDIENTES._data[1][0];
+  assert.equal(g.ctx.resolverCambioPendiente_({ id, decision: 'APROBAR' }, APRUEBA).success, true);
+  const r = registrarDesdePortal(g, { razon_social: 'TALLER ALFA', rfc: '' });
+  assert.equal(r.success, true, r.error);
+  assert.equal(r.actualizado, false, 'es otro cliente');
+  const alfa = g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA');
+  assert.ok(alfa[20]);
+  assert.notEqual(alfa[20], fila()[20], 'cada cliente con su carpeta');
+});
