@@ -199,7 +199,7 @@ test('las cuentas aprobadoras se pueden cambiar en Script Properties', () => {
 
 test('las acciones nuevas exigen sesión Google y módulo SEADB', () => {
   const e = escenario();
-  for (const a of ['listarClientesBajas', 'solicitarBajaCliente', 'solicitarReactivacionCliente', 'resolverBajaCliente']) {
+  for (const a of ['listarClientesBajas', 'solicitarBajaCliente', 'solicitarReactivacionCliente', 'resolverBajaCliente', 'obtenerFichaCliente', 'solicitarModificacionCliente']) {
     assert.equal(e.g.run(`AUTH_MODE.${a}`), 'GOOGLE', a);
     assert.equal(e.g.run(`ACTION_MODULE.${a}`), 'SEADB', a);
   }

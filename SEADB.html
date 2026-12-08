@@ -266,7 +266,10 @@
         .cli-btn.rechazar { background:#fff; color:#c0392b; border:1px solid #c0392b; }
         .cli-btn.baja { background:#fff; color:#c0392b; border:1px solid #e3a6a0; padding:0.35rem 0.7rem; font-size:0.75rem; }
         .cli-btn.reactivar { background:#fff; color:#27ae60; border:1px solid #27ae60; padding:0.35rem 0.7rem; font-size:0.75rem; }
+        .cli-btn.modificar { background:#fff; color:#1e5a3e; border:1px solid #1e5a3e; padding:0.35rem 0.7rem; font-size:0.75rem; margin-right:0.35rem; }
         .cli-btn:disabled { opacity:0.5; cursor:not-allowed; }
+        .cli-mod-campo.cambiado input, .cli-mod-campo.cambiado textarea { border-color:#1e5a3e; background:#f1f8f4; }
+        .cli-mod-campo .cli-nota { display:block; margin-top:0.25rem; }
         .cli-tipo { display:inline-block; padding:0.1rem 0.5rem; border-radius:4px; font-size:0.7rem; font-weight:700; color:#fff; vertical-align:middle; }
         .cli-tipo.ELIMINAR { background:#c0392b; } .cli-tipo.DESACTIVAR { background:#e67e22; } .cli-tipo.REACTIVAR { background:#27ae60; }
         .cli-nota { font-size:0.75rem; color:#7f8c8d; }
@@ -277,6 +280,7 @@
         .cli-baja-header { background: linear-gradient(135deg, #c0392b 0%, #922b21 100%); color: white; padding: 1.2rem 1.5rem; display: flex; align-items: center; gap: 0.8rem; border-radius: 12px 12px 0 0; }
         .cli-baja-header h3 { font-size: 1.1rem; font-weight: 600; margin: 0; }
         .cli-baja-header.reactivar { background: linear-gradient(135deg, #27ae60 0%, #1e8449 100%); }
+        .cli-baja-header.modificar { background: linear-gradient(135deg, #1e5a3e 0%, #14432d 100%); }
         details.cli-historial summary { cursor:pointer; color:#2d5f4f; font-weight:600; padding:0.5rem 0; }
     </style>
 <body>
@@ -1591,8 +1595,10 @@
                 tr.innerHTML = `<td><strong>${escHtml(c.razon_social)}</strong></td><td>${escHtml(c.sucursal)}</td><td>${escHtml(c.rfc || '-')}</td><td>${escHtml(c.fecha_registro)}</td>
                     <td>${c.total_ots}${abiertas.length ? ` · <span class="cli-ots-abiertas" title="${escHtml(abiertas.join(', '))}">${abiertas.length} abierta(s)</span>` : ''}</td><td></td>`;
                 const td = tr.lastElementChild;
+                td.style.whiteSpace = 'nowrap';
+                if (!c.solicitud_pendiente) { const m = document.createElement('button'); m.className = 'cli-btn modificar'; m.textContent = '✏️ Modificar'; m.addEventListener('click', () => abrirModalModificar(c)); td.appendChild(m); }
                 if (c.solicitud_pendiente) { td.innerHTML = '<span class="cli-nota">Baja pendiente de aprobación</span>'; }
-                else if (abiertas.length) { td.innerHTML = `<span class="cli-nota" title="${escHtml(abiertas.join(', '))}">Tiene OT abiertas</span>`; }
+                else if (abiertas.length) { td.insertAdjacentHTML('beforeend', `<span class="cli-nota" title="${escHtml(abiertas.join(', '))}">Tiene OT abiertas</span>`); }
                 else { const b = document.createElement('button'); b.className = 'cli-btn baja'; b.textContent = '🗑 Dar de baja'; b.addEventListener('click', () => abrirModalBaja(c)); td.appendChild(b); }
                 tb.appendChild(tr);
             });
@@ -1653,6 +1659,53 @@
                     if (res.success) { cerrarModal('cliBajaModal'); showToast('✅ Solicitud registrada. Falta: ' + res.faltan.map(p => CLI_PAPEL[p]).join(' y ') + '.', 5000); cargarClientes(); }
                     else { showToast('❌ ' + res.error, 6000); btn.disabled = false; btn.textContent = 'Solicitar baja'; }
                 } catch (e) { showToast('❌ Error: ' + e.message, 5000); btn.disabled = false; btn.textContent = 'Solicitar baja'; }
+            });
+            ftr.appendChild(btn);
+        }
+
+        // Modificación de datos: se manda solo lo que cambió y se aprueba en SEAOT.
+        const CLI_CAMPOS_LARGOS = ['direccion_evaluacion', 'dias_turnos_horarios'];
+        async function abrirModalModificar(c) {
+            const { body, ftr } = cliModalBase('cliModModal', '✏️ Solicitar modificación', 'modificar');
+            body.innerHTML = '<p class="cli-nota">⏳ Cargando datos…</p>';
+            let ficha;
+            try { ficha = await apiClientes({ action: 'obtenerFichaCliente', huella: c.huella }); }
+            catch (e) { body.innerHTML = `<p class="cli-nota">❌ Error de conexión: ${escHtml(e.message)}</p>`; return; }
+            if (!ficha.success) { body.innerHTML = `<p class="cli-nota">❌ ${escHtml(ficha.error || 'No se pudo cargar.')}</p>`; return; }
+            const pend = ficha.pendientes || [];
+            body.innerHTML = `
+                <div class="alert-message"><strong>${escHtml(c.razon_social)}</strong> · ${escHtml(ficha.sucursal)}<br>RFC ${escHtml(ficha.rfc || '-')} · RFC y sucursal no se modifican.</div>
+                <p class="cli-nota">Cambia solo lo necesario. Lo que modifiques se marca en verde.</p>
+                <div id="cliModCampos"></div>
+                <div class="pausa-field"><label>Motivo del cambio (mínimo 10 caracteres) *</label><textarea id="cliModMotivo" placeholder="Ej: El cliente pidió por correo cambiar el correo para informes."></textarea></div>
+                <p class="cli-nota">No se aplica hasta que lo apruebe <strong>otra persona</strong> en SEAOT → "Cambios pendientes". No se avisa al cliente.</p>`;
+            const cont = document.getElementById('cliModCampos');
+            const originales = {};
+            ficha.campos.forEach(f => {
+                originales[f.campo] = String(f.valor == null ? '' : f.valor);
+                const div = document.createElement('div'); div.className = 'pausa-field cli-mod-campo';
+                const label = document.createElement('label'); label.textContent = f.etiqueta + (f.obligatorio ? ' *' : '');
+                const input = document.createElement(CLI_CAMPOS_LARGOS.includes(f.campo) ? 'textarea' : 'input');
+                if (input.tagName === 'TEXTAREA') input.style.minHeight = '60px';
+                input.value = originales[f.campo]; input.dataset.campo = f.campo; input.maxLength = 500;
+                input.addEventListener('input', () => div.classList.toggle('cambiado', input.value.trim() !== originales[f.campo].trim()));
+                div.append(label, input);
+                if (pend.includes(f.campo)) { const n = document.createElement('span'); n.className = 'cli-nota'; n.textContent = '⚠ Ya hay un cambio pendiente de este dato en SEAOT.'; div.appendChild(n); }
+                cont.appendChild(div);
+            });
+            const btn = document.createElement('button'); btn.className = 'modal-btn'; btn.style.background = '#1e5a3e'; btn.style.color = '#fff'; btn.textContent = 'Solicitar modificación';
+            btn.addEventListener('click', async () => {
+                const cambios = {};
+                cont.querySelectorAll('[data-campo]').forEach(i => { if (i.value.trim() !== originales[i.dataset.campo].trim()) cambios[i.dataset.campo] = i.value.trim(); });
+                const motivo = document.getElementById('cliModMotivo').value.trim();
+                if (!Object.keys(cambios).length) { showToast('❌ No cambiaste ningún dato.', 4000); return; }
+                if (motivo.length < 10) { showToast('❌ El motivo debe tener al menos 10 caracteres.', 4000); return; }
+                btn.disabled = true; btn.textContent = 'Enviando…';
+                try {
+                    const res = await apiClientes({ action: 'solicitarModificacionCliente', huella: c.huella, motivo, cambios });
+                    if (res.success) { cerrarModal('cliModModal'); showToast(`✅ Solicitud enviada (${res.total} dato${res.total === 1 ? '' : 's'}). Se aprueba en SEAOT → Cambios pendientes.`, 6000); }
+                    else { showToast('❌ ' + res.error, 7000); btn.disabled = false; btn.textContent = 'Solicitar modificación'; }
+                } catch (e) { showToast('❌ Error: ' + e.message, 5000); btn.disabled = false; btn.textContent = 'Solicitar modificación'; }
             });
             ftr.appendChild(btn);
         }

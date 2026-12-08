@@ -669,6 +669,7 @@
 
   function openCambiosModal() {
     document.getElementById('cambiosModal').style.display = 'flex';
+    cambiosEstado = '';
     cargarCambiosPendientes();
   }
   function closeCambiosModal() { document.getElementById('cambiosModal').style.display = 'none'; }
@@ -682,7 +683,31 @@
     if (!r || !r.success) { cont.textContent = (r && (r.message || r.error)) || 'No fue posible consultar los cambios.'; return; }
     pintarBadgeCambios(r.cambios.length);
     cont.textContent = '';
-    if (!r.cambios.length) { cont.textContent = 'No hay cambios pendientes.'; return; }
+    if (cambiosEstado) { const p = document.createElement('div'); p.textContent = cambiosEstado; p.style.cssText = 'background:#e8f5e9; border-left:3px solid #1e5a3e; padding:6px 8px; margin-bottom:8px;'; cont.appendChild(p); }
+    if (!r.cambios.length) { cont.appendChild(document.createTextNode('No hay cambios pendientes.')); return; }
+
+    // Varios cambios del mismo cliente: aprobarlos juntos genera un solo Perfil de datos nuevo.
+    const grupos = {};
+    // SIN_RFC es compartido: la razón social distingue a cada cliente.
+    r.cambios.forEach(c => { const k = c.rfc + ' | ' + c.sucursal + (String(c.rfc).toUpperCase() === 'SIN_RFC' ? ' | ' + String(c.razon_social).trim().toUpperCase() : ''); (grupos[k] = grupos[k] || []).push(c); });
+    Object.keys(grupos).filter(k => grupos[k].length > 1).forEach(k => {
+      const g = grupos[k];
+      const barra = document.createElement('div');
+      barra.style.cssText = 'display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;';
+      const t = document.createElement('span');
+      t.textContent = `${g[0].razon_social} — ${g[0].sucursal}: ${g.length} cambios`;
+      t.style.fontWeight = 'bold';
+      barra.appendChild(t);
+      [['Aprobar todos', 'APROBAR', '#1e5a3e'], ['Rechazar todos', 'RECHAZAR', '#dc3545']].forEach(([label, decision, color]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.style.cssText = `background:${color}; color:#fff; border:none; border-radius:4px; padding:4px 8px; cursor:pointer; font-size:11px;`;
+        b.addEventListener('click', () => resolverCambiosCliente(g, decision));
+        barra.appendChild(b);
+      });
+      cont.appendChild(barra);
+    });
 
     const table = document.createElement('table');
     table.style.cssText = 'width:100%; border-collapse:collapse;';
@@ -715,12 +740,45 @@
     cont.appendChild(table);
   }
 
+  // Resultado de la última aprobación sobre el Perfil de datos (se muestra arriba de la lista).
+  let cambiosEstado = '';
+  const PERFIL_ESTADO = {
+    ACTUALIZADO: 'Perfil de datos actualizado (el anterior quedó como [OBSOLETO]).',
+    SIN_PERFIL: 'No se encontró Perfil de datos en la carpeta; solo se actualizó el maestro.',
+    SIN_CARPETA: 'El cliente no tiene carpeta de Drive registrada; solo se actualizó el maestro.',
+    SIN_DATOS_DE_PERFIL: 'El dato no aparece en el Perfil de datos; solo se actualizó el maestro.',
+    ERROR: 'No se pudo actualizar el Perfil de datos; el maestro sí se actualizó. Revísalo en Drive.'
+  };
+  function textoPerfil(r) {
+    return ((r && r.perfil) || []).map(p => `${p.cliente}: ${PERFIL_ESTADO[p.estado] || p.estado}`).join(' ');
+  }
+
   async function resolverCambio(c, decision) {
     const verbo = decision === 'APROBAR' ? 'aplicar' : 'descartar';
     if (!confirm(`¿${verbo[0].toUpperCase() + verbo.slice(1)} el cambio de "${c.etiqueta}" para ${c.razon_social} — ${c.sucursal}?\n\nPropuesto: ${c.propuesto}`)) return;
+    cambiosEstado = '';
     try {
       const r = await postAccion({ action: 'resolverCambioPendiente', id: c.id, decision });
       if (!r || !r.success) alert('No se pudo ' + verbo + ': ' + ((r && (r.error || r.message)) || 'error desconocido'));
+      else cambiosEstado = textoPerfil(r);
+    } catch (_) {
+      alert('Error de conexión. Intenta de nuevo.');
+    }
+    cargarCambiosPendientes();
+  }
+
+  async function resolverCambiosCliente(lista, decision) {
+    const verbo = decision === 'APROBAR' ? 'aplicar' : 'descartar';
+    const detalle = lista.map(c => `- ${c.etiqueta}: ${c.propuesto}`).join('\n');
+    if (!confirm(`¿${verbo[0].toUpperCase() + verbo.slice(1)} los ${lista.length} cambios de ${lista[0].razon_social} — ${lista[0].sucursal}?\n\n${detalle}`)) return;
+    cambiosEstado = '';
+    try {
+      const r = await postAccion({ action: 'resolverCambiosCliente', ids: lista.map(c => c.id), decision });
+      if (!r || !r.success) alert('No se pudo ' + verbo + ': ' + ((r && (r.error || r.message)) || 'error desconocido'));
+      else {
+        cambiosEstado = `Se resolvieron ${r.resueltos} de ${lista.length} cambios. ${textoPerfil(r)}`;
+        if (r.errores && r.errores.length) alert('Algunos cambios no se aplicaron:\n\n' + r.errores.join('\n'));
+      }
     } catch (_) {
       alert('Error de conexión. Intenta de nuevo.');
     }

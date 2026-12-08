@@ -34,11 +34,32 @@ function crear(opts = {}) {
       getFolders: () => { const l = hijos.slice(); return { hasNext: () => l.length > 0, next: () => l.shift() }; },
       createFolder: n => { const h = carpeta(n, f); hijos.push(h); return h; },
       getFilesByName: n => { const l = files.filter(x => x.getName() === n); return { hasNext: () => l.length > 0, next: () => l.shift() }; },
+      getFiles: () => { const l = files.slice(); return { hasNext: () => l.length > 0, next: () => l.shift() }; },
+      _agregarPerfil: (nombre, celdas, fecha) => libroPerfil(nombre, celdas, fecha, f),
       createFile: b => { const bytes = b.getBytes(); const name = b.getName(); const fl = { getName: () => name, getSize: () => bytes.length,
         getBlob: () => ({ getBytes: () => bytes }), getUrl: () => 'https://drive.google.com/file/d/' + name }; files.push(fl); return fl; },
       _files: files };
     folders[id] = f;
     return f;
+  }
+  // Libros de "Perfil de datos": archivo de Drive + hoja con celdas A1 y notas.
+  const libros = {};
+  let lid = 0;
+  function libroPerfil(nombre, celdas, fecha, padre) {
+    const id = 'S' + (++lid);
+    const valores = Object.assign({}, celdas), notas = {};
+    const hojaPerfil = { getName: () => 'PERFIL DE DATOS',
+      getRange: a1 => ({ setValue: v => { valores[a1] = v; }, setNote: n => { notas[a1] = n; } }) };
+    libros[id] = { getSheetByName: n => n === 'PERFIL DE DATOS' ? hojaPerfil : null, getSheets: () => [hojaPerfil] };
+    let name = nombre;
+    const archivo = { getId: () => id, getName: () => name, setName: n => { name = n; return archivo; },
+      getMimeType: () => 'application/vnd.google-apps.spreadsheet', getDateCreated: () => fecha || new Date(),
+      getUrl: () => 'https://docs.google.com/spreadsheets/d/' + id,
+      makeCopy: (n, destino) => libroPerfil(n, valores, new Date(Date.now() + lid), destino),
+      setTrashed: t => { if (t) { const i = padre._files.indexOf(archivo); if (i !== -1) padre._files.splice(i, 1); archivo._enPapelera = true; } return archivo; },
+      _valores: valores, _notas: notas };
+    padre._files.push(archivo);
+    return archivo;
   }
   const raiz = carpeta('RAIZ');
   const enviados = [];
@@ -47,7 +68,8 @@ function crear(opts = {}) {
     copyBlob() { return blob(bytes, mime, name); }, getContentType: () => mime });
   const ctx = vm.createContext({
     console, Logger: { log: () => {} },
-    SpreadsheetApp: { openById: () => ss, flush() {} },
+    SpreadsheetApp: { openById: id => libros[id] || ss, flush() {} },
+    MimeType: { GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet' },
     DriveApp: { getFolderById: id => { if (!folders[id]) throw new Error('no folder'); return folders[id]; } },
     GmailApp: { getAliases: () => opts.aliases || ['operaciones@ejecutivambiental.com'],
       sendEmail: (to, subject, body, o) => { if (fallarGmail) throw new Error('Service unavailable'); enviados.push({ to, subject, body, o }); } },
