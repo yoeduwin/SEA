@@ -199,3 +199,49 @@ test('SIN_RFC: aprobar un dato no deja obsoleto el mismo dato de otra empresa', 
   assert.equal(pend().length, 1, 'el de la otra empresa sigue pendiente');
   assert.equal(g.ctx.resolverCambioPendiente_({ id: b, decision: 'APROBAR' }, APRUEBA).success, true);
 });
+
+// ── Segunda revisión de Codex (PR #134) ──────────────────────────────────────
+test('SIN_RFC: no se aprueba un cambio de razón social que la iguala a otra empresa de la sucursal', () => {
+  const { g, pend } = dosSinRfc();
+  // Llega desde un portal (SEADB ya lo rechaza al pedirlo, ver abajo).
+  g.ctx.registrarCambiosPendientes_({ rfc: 'SIN_RFC', sucursal: 'Matriz', razon_social: 'TALLER ALFA' },
+    [{ campo: 'razon_social', etiqueta: 'Razón social', anterior: 'TALLER ALFA', nuevo: 'Taller Beta' },
+     { campo: 'giro', etiqueta: 'Giro', anterior: g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA')[9], nuevo: 'Herrería' }],
+    'PAIC', { nombre_solicitante: 'Asesor', correo_acuse: 'asesor@demo.com' });
+  const betaAntes = g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER BETA').slice();
+  const r = g.ctx.resolverCambiosCliente_({ ids: pend().map(f => f[0]), decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.resueltos, 1);
+  assert.match(r.errores.join(' '), /ya existe otro cliente/i);
+  const alfa = g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA');
+  assert.ok(alfa, 'ALFA conserva su razón social');
+  assert.equal(alfa[9], 'Herrería', 'el giro se aplica a ALFA');
+  assert.deepEqual(g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER BETA').join('|'), betaAntes.join('|'), 'BETA no se toca');
+  assert.equal(pend().length, 1, 'el cambio de razón social sigue pendiente para rechazarlo');
+});
+
+test('SIN_RFC: SEADB no deja pedir una razón social que ya usa otra empresa de la sucursal', () => {
+  const { g, pedir } = dosSinRfc();
+  const r = pedir('TALLER ALFA', { razon_social: 'TALLER BETA' });
+  assert.equal(r.success, false);
+  assert.match(r.error, /ya existe otro cliente/i);
+  assert.equal(g.sheets.CAMBIOS_PENDIENTES, undefined, 'no se registró nada');
+});
+
+test('si falla la edición de la copia, la copia no queda como perfil vigente', () => {
+  const { g, carpeta, perfil, pedir, ids } = preparar();
+  const abrir = g.ctx.SpreadsheetApp.openById;
+  g.ctx.SpreadsheetApp.openById = id => id === perfil.getId() || !/^S/.test(id) ? abrir(id) : (() => { throw new Error('Sheets no disponible'); })();
+  pedir({ correo_informe: 'informes@cliente-demo.com' });
+  const r = g.ctx.resolverCambioPendiente_({ id: ids()[0], decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.success, true);
+  assert.equal(r.perfil[0].estado, 'ERROR');
+  assert.equal(g.sheets.CLIENTES_MAESTRO._data[1][8], 'informes@cliente-demo.com');
+  assert.deepEqual(nombres(carpeta).join('|'), ORIGINAL, 'la copia incompleta se manda a la papelera');
+  assert.equal(g.ctx.buscarPerfilVigente_(g.suc).archivo, perfil);
+});
+
+test('una copia que quedó en proceso nunca se toma como perfil vigente', () => {
+  const { g, carpeta, perfil } = preparar();
+  carpeta._agregarPerfil('[EN PROCESO] 261201_Perfil_EMPRESA DEMO_Planta Norte', {}, new Date('2026-12-01'));
+  assert.equal(g.ctx.buscarPerfilVigente_(g.suc).archivo, perfil);
+});

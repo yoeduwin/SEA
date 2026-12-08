@@ -56,6 +56,7 @@ function crear(opts = {}) {
       getMimeType: () => 'application/vnd.google-apps.spreadsheet', getDateCreated: () => fecha || new Date(),
       getUrl: () => 'https://docs.google.com/spreadsheets/d/' + id,
       makeCopy: (n, destino) => libroPerfil(n, valores, new Date(Date.now() + lid), destino),
+      setTrashed: t => { if (t) { const i = padre._files.indexOf(archivo); if (i !== -1) padre._files.splice(i, 1); archivo._enPapelera = true; } return archivo; },
       _valores: valores, _notas: notas };
     padre._files.push(archivo);
     return archivo;

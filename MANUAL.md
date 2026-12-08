@@ -576,6 +576,10 @@ Cada vez que se aprueba en SEAOT un cambio de cliente (venga de SEADB, PAIC o SE
 2. Se hace una **copia** en la misma carpeta (`aaMMdd_Perfil_<empresa>_<sucursal>`) y en ella se cambian **solo los datos aprobados**. Cada celda cambiada lleva una nota: «Actualizado el … por … · antes: …». Todo lo demás del perfil se conserva, también lo que no está en el maestro (actividad, proceso, fechas preferidas, NOM-020, testigos).
 3. El perfil anterior se renombra **`[OBSOLETO] …`**. No se borra.
 
+Mientras se edita, la copia se llama `[EN PROCESO] …`; si algo falla a medias, se manda a la papelera y el perfil anterior sigue vigente.
+
+En clientes **SIN RFC** (se distinguen por sucursal + razón social) no se acepta cambiar la razón social a la de otro cliente SIN RFC de la misma sucursal: ni al pedirlo en SEADB ni al aprobar en SEAOT.
+
 **«Aprobar todos» / «Rechazar todos»:** cuando un cliente tiene varios cambios pendientes, SEAOT muestra estos botones arriba de la lista. Aprobar todos genera **un solo** perfil nuevo; aprobar uno por uno genera una copia por cada dato. Si alguno ya no aplica (por ejemplo, ya fue resuelto), se informa y los demás se aplican.
 
 Si no hay carpeta, no hay perfil, el dato no aparece en el perfil (p. ej. asesor/consultor) o Drive falla, **la aprobación en el maestro se hace igual** y SEAOT lo indica arriba de la lista. Queda en `AUDITORIA` como `ACTUALIZAR_PERFIL_CLIENTE`.

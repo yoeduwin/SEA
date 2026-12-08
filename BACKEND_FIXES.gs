@@ -1257,6 +1257,9 @@ function resolverUnCambio_(data, usuario) {
     // Valor original, sin sanear: buscarFilaClienteExistente_ normaliza ambos lados igual.
     const fila = buscarFilaClienteExistente_(clientes, rfc, cambio[CC_.SUCURSAL], cambio[CC_.RAZON]);
     if (fila === -1) return { success: false, error: 'No se encontró la sucursal ' + ref + ' en el maestro.' };
+    if (def.campo === 'razon_social' && rfc === 'SIN_RFC' && razonOcupadaSinRfc_(clientes, fila, cambio[CC_.SUCURSAL], cambio[CC_.PROPUESTO])) {
+      return { success: false, error: ERROR_RAZON_OCUPADA_ };
+    }
     const actual = clientes[fila - 1][def.col];
     // Si el valor registrado cambió desde que se envió la solicitud (p. ej. se
     // aprobó otra sobre el mismo campo), aprobarla pisaría el valor vigente.
@@ -1300,6 +1303,19 @@ function mismoClienteCambio_(filaCambio, rfc, sucursal, razon) {
   return rfc !== 'SIN_RFC' || normalizarValorCliente_(filaCambio[CC_.RAZON]) === normalizarValorCliente_(razon);
 }
 
+// SIN_RFC se identifica por sucursal + razón social: renombrar a la razón de
+// otro cliente SIN_RFC de la misma sucursal los volvería indistinguibles.
+// filaPropia es 1-based (como buscarFilaClienteExistente_).
+function razonOcupadaSinRfc_(clientes, filaPropia, sucursal, razonNueva) {
+  const razon = normalizarValorCliente_(razonNueva);
+  for (let i = 1; i < clientes.length; i++) {
+    if (i + 1 === filaPropia || String(clientes[i][CL.RFC]).toUpperCase().trim() !== 'SIN_RFC') continue;
+    if (mismaSucursal_(clientes[i][CL.SUCURSAL], sucursal) && normalizarValorCliente_(clientes[i][CL.RAZON_SOCIAL]) === razon) return true;
+  }
+  return false;
+}
+const ERROR_RAZON_OCUPADA_ = 'Ya existe otro cliente SIN RFC con esa razón social en la misma sucursal; con el cambio no se podrían distinguir. Recházalo o corrige primero el otro registro.';
+
 // filaIdx es 0-based sobre getDataRange() (la fila 0 son los encabezados).
 function marcarCambioResuelto_(sheetCambios, filaIdx, estatus, usuario) {
   sheetCambios.getRange(filaIdx + 1, CC_.ESTATUS + 1, 1, 3).setValues([[
@@ -1324,6 +1340,8 @@ const CELDAS_PERFIL_ = {
   dias_turnos_horarios: 'D23', nombre_dirigido: 'D26', puesto_dirigido: 'D28', correo_informe: 'D30'
 };
 const PREFIJO_PERFIL_OBSOLETO_ = '[OBSOLETO] ';
+// La copia lleva este prefijo mientras se edita; si algo falla se manda a la papelera.
+const PREFIJO_PERFIL_EN_PROCESO_ = '[EN PROCESO] ';
 
 // Perfil más reciente que no esté marcado como obsoleto: primero en
 // /Sucursal/01_Cliente y, para clientes históricos, en la carpeta de la sucursal.
@@ -1335,6 +1353,7 @@ function buscarPerfilVigente_(carpetaSucursal) {
       const f = it.next();
       const n = f.getName();
       if (n.indexOf('_Perfil_') !== -1 && n.indexOf(PREFIJO_PERFIL_OBSOLETO_.trim()) !== 0 &&
+          n.indexOf(PREFIJO_PERFIL_EN_PROCESO_.trim()) !== 0 &&
           f.getMimeType() === MimeType.GOOGLE_SHEETS) candidatos.push({ archivo: f, carpeta: carpeta });
     }
   };
@@ -1365,6 +1384,7 @@ function actualizarPerfilVigente_(aplicados, usuario) {
     todos.forEach(a => { if (CELDAS_PERFIL_[a.campo]) porCampo[a.campo] = porCampo[a.campo] ? Object.assign({}, a, { anterior: porCampo[a.campo].anterior }) : a; });
     const lista = Object.keys(porCampo).map(c => porCampo[c]);
     if (!lista.length) return { cliente: k, estado: 'SIN_DATOS_DE_PERFIL' };
+    let copia = null, completa = false;
     try {
       const carpeta = getFolderByDriveLinkSafe_(ultimo.link_drive);
       if (!carpeta) return { cliente: k, estado: 'SIN_CARPETA' };
@@ -1373,7 +1393,7 @@ function actualizarPerfilVigente_(aplicados, usuario) {
       const nombre = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyMMdd') + '_Perfil_' +
         cleanCompanyName(ultimo.razon_vigente || 'Cliente') + '_' + sanitizeFileName(ultimo.sucursal || 'Matriz');
       const anteriorNombre = vigente.archivo.getName();
-      const copia = vigente.archivo.makeCopy(nombre, vigente.carpeta);
+      copia = vigente.archivo.makeCopy(PREFIJO_PERFIL_EN_PROCESO_ + nombre, vigente.carpeta);
       const libro = SpreadsheetApp.openById(copia.getId());
       const hoja = libro.getSheetByName('PERFIL DE DATOS') || libro.getSheets()[0];
       const cuando = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm');
@@ -1382,11 +1402,15 @@ function actualizarPerfilVigente_(aplicados, usuario) {
         celda.setValue(textoSeguroSheet_(a.nuevo));
         celda.setNote('Actualizado el ' + cuando + ' por ' + (usuario || 'desconocido') + ' · antes: ' + (a.anterior || '(vacío)'));
       });
+      copia.setName(nombre);
+      completa = true;
       vigente.archivo.setName(PREFIJO_PERFIL_OBSOLETO_ + anteriorNombre);
       registrarAuditoria_(usuario, 'ACTUALIZAR_PERFIL_CLIENTE', k, lista.map(a => a.etiqueta).join(', '), anteriorNombre, nombre);
       return { cliente: k, estado: 'ACTUALIZADO', url: copia.getUrl() };
     } catch (e) {
       Logger.log('actualizarPerfilVigente_ ' + k + ': ' + e.message);
+      // Una copia a medio editar no debe quedar como perfil vigente.
+      if (copia && !completa) { try { copia.setTrashed(true); } catch (e2) { Logger.log('actualizarPerfilVigente_ papelera: ' + e2.message); } }
       return { cliente: k, estado: 'ERROR', error: e.message };
     }
   });
@@ -1399,8 +1423,8 @@ function actualizarPerfilVigente_(aplicados, usuario) {
 // con origen "SEADB" y se aprueba en SEAOT → "Cambios pendientes" como los que
 // llegan de los portales (una aprobación, de alguien distinto a quien pidió).
 // RFC y sucursal son la llave del registro y no se modifican por esta vía.
-// No se avisa al cliente. El "Perfil de datos" de Drive es la copia de lo que
-// el cliente envió en su registro y no se toca; el dato vigente es el maestro.
+// No se avisa al cliente. Al aprobar, también se actualiza el "Perfil de datos"
+// (ver actualizarPerfilVigente_).
 const MODIF_CLIENTE_ = {
   ORIGEN: 'SEADB',
   MIN_MOTIVO: 10,
@@ -1481,6 +1505,10 @@ function solicitarModificacionCliente_(data, usuario) {
   });
   if (errores.length) return { success: false, error: errores.join('. ') + '.' };
   if (!pendientes.length) return { success: false, error: 'No cambiaste ningún dato.' };
+  const nuevaRazon = pendientes.filter(p => p.campo === 'razon_social')[0];
+  if (nuevaRazon && rfc === 'SIN_RFC' && razonOcupadaSinRfc_(display, idx + 1, f[CL.SUCURSAL], nuevaRazon.nuevo)) {
+    return { success: false, error: ERROR_RAZON_OCUPADA_ };
+  }
 
   const dataEfectiva = { rfc: f[CL.RFC], sucursal: String(f[CL.SUCURSAL] || '').trim() || 'Matriz', razon_social: f[CL.RAZON_SOCIAL] };
   const origen = (MODIF_CLIENTE_.ORIGEN + ' · ' + motivo).slice(0, 300);
