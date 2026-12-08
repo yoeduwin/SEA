@@ -63,7 +63,9 @@ async function abrir(g, estado) {
       listarClientesBajas: () => g.ctx.listarClientesBajas_(u),
       solicitarBajaCliente: () => g.ctx.solicitarBajaCliente_(d, u),
       solicitarReactivacionCliente: () => g.ctx.solicitarReactivacionCliente_(d, u),
-      resolverBajaCliente: () => g.ctx.resolverBajaCliente_(d, u)
+      resolverBajaCliente: () => g.ctx.resolverBajaCliente_(d, u),
+      obtenerFichaCliente: () => g.ctx.obtenerFichaCliente_(d),
+      solicitarModificacionCliente: () => g.ctx.solicitarModificacionCliente_(d, u)
     }[d.action];
     const out = f ? f() : { success: true, data: [] };
     await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out) });
@@ -86,7 +88,7 @@ test('lista los clientes; el de OT abierta no se puede dar de baja', async () =>
   assert.equal(f.length, 3);
   const norte = f.find(r => r[1] === 'Planta Norte');
   assert.match(norte[4], /1 abierta/);
-  assert.equal(norte[5], 'Tiene OT abiertas');
+  assert.match(norte[5], /Tiene OT abiertas/);
   assert.equal((await page.$$('#cli-tbody .cli-btn.baja')).length, 2);
   assert.match(await page.textContent('#cli-rol'), /puedes solicitar/i);
   assert.deepEqual(page.errores, []);
@@ -192,5 +194,35 @@ test('el modal valida motivo, duplicado y detalle antes de enviar', async () => 
   await page.fill('#cliDetalle', 'corto');
   await enviar(); assert.equal(await page.isVisible('#cliBajaModal'), true);
   assert.equal(g.sheets.CLIENTES_ELIMINADOS, undefined, 'no se envió nada');
+  await page.close();
+});
+
+test('modificar: solo manda lo que cambió y queda pendiente para SEAOT', async () => {
+  const g = backend(); g.run('registrarAuditoria_ = function () {};');
+  const page = await abrir(g, { usuario: OTRO });
+  assert.equal((await page.$$('#cli-tbody .cli-btn.modificar')).length, 3, 'también con OT abiertas');
+  const idx = (await filas(page)).findIndex(r => r[1] === 'Planta Norte');
+  await (await page.$$('#cli-tbody tr'))[idx].$('.cli-btn.modificar').then(b => b.click());
+  await page.waitForSelector('#cliModCampos [data-campo="correo_informe"]');
+  assert.match(await page.textContent('#cliModModal'), /RFC EMP010101AB1 · RFC y sucursal no se modifican/);
+  assert.equal(await page.$('#cliModCampos [data-campo="rfc"]'), null);
+  assert.equal(await page.inputValue('#cliModCampos [data-campo="correo_informe"]'), 'compras@cliente-demo.com');
+  const enviar = () => page.click('#cliModModal .modal-btn:not(.modal-btn-secondary)');
+  await enviar(); assert.equal(await page.isVisible('#cliModModal'), true, 'sin cambios no envía');
+  await page.fill('#cliModCampos [data-campo="correo_informe"]', 'informes@cliente-demo.com');
+  assert.equal(await page.$eval('#cliModCampos [data-campo="correo_informe"]', i => i.parentElement.classList.contains('cambiado')), true);
+  await enviar(); assert.equal(await page.isVisible('#cliModModal'), true, 'falta el motivo');
+  await page.fill('#cliModMotivo', 'El cliente lo pidió por correo el lunes');
+  await enviar();
+  await page.waitForSelector('#cliModModal', { state: 'detached' });
+  const p = g.sheets.CAMBIOS_PENDIENTES._data.slice(1);
+  assert.equal(p.length, 1);
+  assert.deepEqual([p[0][5], p[0][8], p[0][10]], ['correo_informe', 'informes@cliente-demo.com', OTRO]);
+  assert.equal(g.sheets.CLIENTES_MAESTRO._data[1][8], 'compras@cliente-demo.com', 'no se aplica hasta aprobar');
+  // Al volver a abrir, avisa que ese dato ya tiene un cambio pendiente.
+  await (await page.$$('#cli-tbody tr'))[idx].$('.cli-btn.modificar').then(b => b.click());
+  await page.waitForSelector('#cliModCampos [data-campo="correo_informe"]');
+  assert.match(await page.$eval('#cliModCampos [data-campo="correo_informe"]', i => i.parentElement.textContent), /cambio pendiente/);
+  assert.deepEqual(page.errores, []);
   await page.close();
 });

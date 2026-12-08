@@ -288,6 +288,8 @@ const AUTH_MODE = {
   solicitarBajaCliente:   'GOOGLE',   // SEADB → Clientes: desactivar/eliminar (requiere dirección + operaciones)
   solicitarReactivacionCliente: 'GOOGLE',
   resolverBajaCliente:    'GOOGLE',   // SEADB → Clientes: aprobar/rechazar (solo dirección u operaciones)
+  obtenerFichaCliente:    'GOOGLE',   // SEADB → Clientes: datos editables de una sucursal
+  solicitarModificacionCliente: 'GOOGLE', // SEADB → Clientes: cambios a CAMBIOS_PENDIENTES (se aprueban en SEAOT)
   // ── Requiere reCAPTCHA (portales públicos de registro de clientes) ────────
   // PAIC.html y SEAPD.html son portales donde los CLIENTES se registran
   registrarCliente:       'RECAPTCHA',
@@ -302,6 +304,8 @@ const ACTION_MODULE = {
   solicitarBajaCliente:   'SEADB',
   solicitarReactivacionCliente: 'SEADB',
   resolverBajaCliente:    'SEADB',
+  obtenerFichaCliente:    'SEADB',
+  solicitarModificacionCliente: 'SEADB',
   getTablero:             'SEADB',
   getTableroInf:          'SEAINF',
   updateEstatus:          'SEADB',
@@ -772,6 +776,8 @@ function doPost(e) {
       case 'solicitarBajaCliente': return output_(solicitarBajaCliente_(data, _usuario));
       case 'solicitarReactivacionCliente': return output_(solicitarReactivacionCliente_(data, _usuario));
       case 'resolverBajaCliente': return output_(resolverBajaCliente_(data, _usuario));
+      case 'obtenerFichaCliente': return output_(obtenerFichaCliente_(data));
+      case 'solicitarModificacionCliente': return output_(solicitarModificacionCliente_(data, _usuario));
       default: return output_({ success: false, error: 'Acción POST no reconocida.' });
     }
   } catch (err) {
@@ -1202,6 +1208,11 @@ function resolverCambioPendiente_(data, usuario) {
   if (cambio[CC_.ESTATUS] !== 'PENDIENTE') return { success: false, error: 'Este cambio ya fue resuelto (' + cambio[CC_.ESTATUS] + ').' };
 
   const ref = cambio[CC_.RFC] + ' | ' + cambio[CC_.SUCURSAL];
+  // Una modificación pedida desde SEADB la aprueba otra persona.
+  if (decision === 'APROBAR' && esCambioDesdeSeadb_(cambio[CC_.ORIGEN]) &&
+      String(cambio[CC_.ENVIADO_POR] || '').toLowerCase().trim() === String(usuario || '').toLowerCase().trim()) {
+    return { success: false, error: 'No puedes aprobar una modificación que tú solicitaste. Pide a otra persona que la revise (o recházala para cancelarla).' };
+  }
   if (decision === 'APROBAR') {
     const def = CAMPOS_CLIENTE_PORTAL_.filter(c => c.campo === cambio[CC_.CAMPO])[0];
     if (!def) return { success: false, error: 'Campo no reconocido: ' + cambio[CC_.CAMPO] };
@@ -1242,6 +1253,115 @@ function marcarCambioResuelto_(sheetCambios, filaIdx, estatus, usuario) {
     textoSeguroSheet_(usuario || 'desconocido'),
     Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
   ]]);
+}
+
+// =========================================================================
+// MODIFICACIÓN DE CLIENTES DESDE SEADB (pestaña Clientes)
+// =========================================================================
+// Atención a clientes pide el cambio desde SEADB; queda en CAMBIOS_PENDIENTES
+// con origen "SEADB" y se aprueba en SEAOT → "Cambios pendientes" como los que
+// llegan de los portales (una aprobación, de alguien distinto a quien pidió).
+// RFC y sucursal son la llave del registro y no se modifican por esta vía.
+// No se avisa al cliente. El "Perfil de datos" de Drive es la copia de lo que
+// el cliente envió en su registro y no se toca; el dato vigente es el maestro.
+const MODIF_CLIENTE_ = {
+  ORIGEN: 'SEADB',
+  MIN_MOTIVO: 10,
+  MAX_VALOR: 500,
+  OBLIGATORIOS: ['razon_social', 'correo_informe']
+};
+
+function esCambioDesdeSeadb_(origen) {
+  return String(origen || '').indexOf(MODIF_CLIENTE_.ORIGEN) === 0;
+}
+
+// Campos que ya tienen un cambio pendiente para esa sucursal.
+function camposConCambioPendiente_(rfc, sucursal) {
+  const sheet = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_CAMBIOS);
+  if (!sheet) return [];
+  const r = String(rfc || '').toUpperCase().trim();
+  return sheet.getDataRange().getDisplayValues().slice(1)
+    .filter(c => c[CC_.ESTATUS] === 'PENDIENTE' && String(c[CC_.RFC]).toUpperCase().trim() === r && mismaSucursal_(c[CC_.SUCURSAL], sucursal))
+    .map(c => c[CC_.CAMPO]);
+}
+
+function obtenerFichaCliente_(data) {
+  const huella = String((data && data.huella) || '').trim();
+  const display = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_CLIENTES).getDataRange().getDisplayValues();
+  const idx = huella ? buscarFilaPorHuella_(display, huella) : -1;
+  if (idx === -1) return { success: false, error: 'El registro cambió o ya no existe. Actualiza la lista e inténtalo de nuevo.' };
+  const f = display[idx];
+  return {
+    success: true, huella: huella, rfc: f[CL.RFC], sucursal: String(f[CL.SUCURSAL] || '').trim() || 'Matriz',
+    campos: CAMPOS_CLIENTE_PORTAL_.map(c => ({
+      campo: c.campo, etiqueta: c.etiqueta, valor: f[c.col],
+      obligatorio: MODIF_CLIENTE_.OBLIGATORIOS.indexOf(c.campo) !== -1
+    })),
+    pendientes: camposConCambioPendiente_(f[CL.RFC], f[CL.SUCURSAL])
+  };
+}
+
+function validarValorModificacion_(campo, valor) {
+  if (valor.length > MODIF_CLIENTE_.MAX_VALOR) return 'es demasiado largo (máximo ' + MODIF_CLIENTE_.MAX_VALOR + ' caracteres)';
+  if (!valor && MODIF_CLIENTE_.OBLIGATORIOS.indexOf(campo) !== -1) return 'no puede quedar vacío';
+  if (campo === 'correo_informe') {
+    const malos = valor.split(/[,;]/).map(v => v.trim()).filter(v => v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
+    if (malos.length) return 'no es un correo válido (' + malos.join(', ') + ')';
+  }
+  return '';
+}
+
+function solicitarModificacionCliente_(data, usuario) {
+  data = data || {};
+  const motivo = String(data.motivo || '').trim();
+  if (motivo.length < MODIF_CLIENTE_.MIN_MOTIVO) {
+    return { success: false, error: 'Describe el motivo con al menos ' + MODIF_CLIENTE_.MIN_MOTIVO + ' caracteres.' };
+  }
+  const huella = String(data.huella || '').trim();
+  const sheetCl = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEET_CLIENTES);
+  const display = sheetCl.getDataRange().getDisplayValues();
+  const idx = huella ? buscarFilaPorHuella_(display, huella) : -1;
+  if (idx === -1) return { success: false, error: 'El registro cambió o ya no existe. Actualiza la lista e inténtalo de nuevo.' };
+  const f = display[idx];
+  const rfc = String(f[CL.RFC] || '').toUpperCase().trim();
+  // La aprobación escribe en la fila más reciente de esa sucursal; si hay otra
+  // fila igual, el cambio caería en otra. Primero se resuelve el duplicado.
+  if (buscarFilaClienteExistente_(display, rfc, f[CL.SUCURSAL], f[CL.RAZON_SOCIAL]) !== idx + 1) {
+    return { success: false, error: 'Esta sucursal tiene otro registro más reciente (duplicado). Resuelve primero el duplicado con "Dar de baja".' };
+  }
+  const valores = sheetCl.getRange(idx + 1, 1, 1, COLUMNAS_CLIENTES_).getValues()[0];
+  const cambios = data.cambios || {};
+  const pendientes = [];
+  const errores = [];
+  CAMPOS_CLIENTE_PORTAL_.forEach(c => {
+    if (!Object.prototype.hasOwnProperty.call(cambios, c.campo)) return;
+    const nuevo = String(cambios[c.campo] == null ? '' : cambios[c.campo]).trim().replace(/\s+/g, ' ');
+    const anterior = valores[c.col];
+    if (normalizarValorCliente_(anterior) === normalizarValorCliente_(nuevo)) return;
+    const error = validarValorModificacion_(c.campo, nuevo);
+    if (error) { errores.push(c.etiqueta + ' ' + error); return; }
+    pendientes.push({ campo: c.campo, col: c.col, etiqueta: c.etiqueta, anterior: String(anterior == null ? '' : anterior), nuevo: nuevo });
+  });
+  if (errores.length) return { success: false, error: errores.join('. ') + '.' };
+  if (!pendientes.length) return { success: false, error: 'No cambiaste ningún dato.' };
+
+  const dataEfectiva = { rfc: f[CL.RFC], sucursal: String(f[CL.SUCURSAL] || '').trim() || 'Matriz', razon_social: f[CL.RAZON_SOCIAL] };
+  const origen = (MODIF_CLIENTE_.ORIGEN + ' · ' + motivo).slice(0, 300);
+  registrarCambiosPendientes_(dataEfectiva, pendientes, origen, { nombre_solicitante: String(usuario || '').toLowerCase().trim() });
+  registrarAuditoria_(usuario, 'SOLICITAR_MODIFICACION_CLIENTE', rfc + ' | ' + dataEfectiva.sucursal,
+    pendientes.map(p => p.etiqueta).join(', '), '', motivo);
+  try {
+    enviarNotificacion_(
+      CONFIG.EMAIL_TO.join(','),
+      `Modificación de cliente por aprobar · ${dataEfectiva.rfc || 'SIN RFC'}`,
+      `${usuario} solicitó desde SEADB modificar ${dataEfectiva.razon_social} / ${dataEfectiva.sucursal} (RFC ${dataEfectiva.rfc || '-'}).\n` +
+      `Motivo: ${motivo}\n\n` +
+      pendientes.map(p => `- ${p.etiqueta}: "${p.anterior || '(vacío)'}" → "${p.nuevo || '(vacío)'}"`).join('\n') +
+      `\n\nRevísela en SEAOT → "Cambios pendientes". La aprueba alguien distinto a quien la pidió.`,
+      {}
+    );
+  } catch (e) { Logger.log('solicitarModificacionCliente_ aviso: ' + e.message); }
+  return { success: true, total: pendientes.length };
 }
 
 // =========================================================================

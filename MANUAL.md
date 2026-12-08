@@ -555,6 +555,19 @@ Al crearse una solicitud, se avisa por correo a quien falte por aprobar. La pest
 
 La búsqueda de la pestaña ignora acentos, puntuación y la forma societaria («S.A. de C.V.», «SC»…), y busca por razón social, sucursal o RFC con varias palabras.
 
+#### Pestaña «👥 Clientes»: modificar datos de un cliente
+
+El botón **✏️ Modificar** de cada sucursal abre sus datos actuales para corregirlos (razón social, representante legal, dirección, teléfonos, contacto, correo para informes, giro, capacidades, turnos, responsable, a quién se dirige el informe y asesor).
+
+- **RFC y sucursal no se modifican:** son la llave del registro. Si un RFC está mal, se usa «Dar de baja → Registro erróneo» y se vuelve a registrar.
+- Se manda **solo lo que cambió**, con un motivo de al menos 10 caracteres. Razón social y correo para informes no pueden quedar vacíos; el correo se valida (admite varios separados por coma).
+- **No se aplica directo:** queda en `CAMBIOS_PENDIENTES` con origen `SEADB · <motivo>` y se aprueba en SEAOT → **🔔 Cambios pendientes**, igual que los cambios que llegan de los portales. Lo aprueba **una persona distinta** a quien lo pidió; quien lo pidió sí puede rechazarlo para cancelarlo.
+- Se avisa al equipo (`EMAIL_TO`) desde notificaciones@. **No se avisa al cliente.**
+- Se escribe en `CLIENTES_MAESTRO`, que es el dato vigente. El **Perfil de datos** de la carpeta de Drive es la copia de lo que el cliente envió al registrarse y no se modifica.
+- Si un dato ya tiene un cambio pendiente, la ventana lo indica. Al aprobar uno, los demás pendientes del mismo dato quedan **OBSOLETOS**.
+- Si la sucursal tiene un registro duplicado más reciente, no se puede pedir la modificación hasta resolver el duplicado.
+- Queda en `AUDITORIA` (`SOLICITAR_MODIFICACION_CLIENTE` y, al resolver, `APROBAR_CAMBIO_CLIENTE` / `RECHAZAR_CAMBIO_CLIENTE`).
+
 ### 3.5 PAIC — Portal de Asesores y Consultores
 
 **Archivo:** `PAIC.html`
@@ -1138,6 +1151,7 @@ Los acuses, avisos internos y alertas salen de `notificaciones@ejecutivambiental
 | Cambios de cliente por aprobar | Equipo (`EMAIL_TO`) |
 | OT cancelada o reprogramada | Equipo (`EMAIL_TO`) + `calidad@` |
 | Aprobación pendiente de baja de cliente (SEADB) | Aprobadores que faltan (dirección / operaciones) |
+| Modificación de cliente por aprobar (SEADB) | Equipo (`EMAIL_TO`) |
 | Alerta de usuario desactivado / Error crítico | `direccion.general@` |
 
 **No cambian:** la OT al cliente (sigue saliendo de `operaciones@`, ver 8.6), el código del Portal de Clientes (`PORTAL/`) y los avisos de respaldo (`RESPALDO.gs`), que son proyectos aparte.
@@ -1302,7 +1316,7 @@ El Spreadsheet de staging debe conservar los contratos `CLIENTES_MAESTRO` A–V,
 
 Cada `runTest_E01` … `runTest_E19` vuelve a comprobar el guard de staging cuando se ejecuta individualmente.
 
-**Pruebas locales con Node (carpeta `tests/`):** `node --test tests/*.test.cjs`. Usan un simulador de Apps Script (`tests/gas-simulador.cjs`) y, las de pantallas, Playwright con Chromium; no tocan hojas ni correos reales. Incluyen `bajas-cliente.test.cjs` (reglas de doble aprobación en el servidor) y `seadb-clientes.test.cjs` (pestaña Clientes contra el servidor simulado).
+**Pruebas locales con Node (carpeta `tests/`):** `node --test tests/*.test.cjs`. Usan un simulador de Apps Script (`tests/gas-simulador.cjs`) y, las de pantallas, Playwright con Chromium; no tocan hojas ni correos reales. Incluyen `bajas-cliente.test.cjs` (reglas de doble aprobación en el servidor), `modificacion-cliente.test.cjs` (modificaciones desde SEADB) y `seadb-clientes.test.cjs` (pestaña Clientes contra el servidor simulado).
 
 ### 11.5 Datos reservados para pruebas
 
