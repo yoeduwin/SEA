@@ -1273,11 +1273,15 @@ function resolverUnCambio_(data, usuario) {
       link_drive: String(clientes[fila - 1][CL.LINK_DRIVE] || '')
     };
     // Las demás solicitudes pendientes del mismo campo partían del valor anterior.
+    // Si cambió la razón social, las demás pendientes de este cliente pasan a
+    // identificarlo con la nueva (para SIN_RFC es parte de su identidad).
     for (let i = 1; i < cambios.length; i++) {
-      if (i !== filaCambio && cambios[i][CC_.ESTATUS] === 'PENDIENTE' && cambios[i][CC_.CAMPO] === cambio[CC_.CAMPO] &&
-          String(cambios[i][CC_.RFC]).toUpperCase().trim() === rfc &&
-          mismaSucursal_(cambios[i][CC_.SUCURSAL], cambio[CC_.SUCURSAL])) {
+      if (i === filaCambio || cambios[i][CC_.ESTATUS] !== 'PENDIENTE' ||
+          !mismoClienteCambio_(cambios[i], rfc, cambio[CC_.SUCURSAL], cambio[CC_.RAZON])) continue;
+      if (cambios[i][CC_.CAMPO] === cambio[CC_.CAMPO]) {
         marcarCambioResuelto_(sheetCambios, i, 'OBSOLETO', usuario);
+      } else if (def.campo === 'razon_social') {
+        sheetCambios.getRange(i + 1, CC_.RAZON + 1).setValue(textoSeguroSheet_(cambio[CC_.PROPUESTO]));
       }
     }
   } else {
@@ -1285,6 +1289,15 @@ function resolverUnCambio_(data, usuario) {
   }
   marcarCambioResuelto_(sheetCambios, filaCambio, decision === 'APROBAR' ? 'APROBADO' : 'RECHAZADO', usuario);
   return { success: true, aplicado: aplicado };
+}
+
+// ¿La fila de CAMBIOS_PENDIENTES es del mismo cliente? SIN_RFC es un
+// centinela compartido: además exige la misma razón social (como
+// buscarFilaClienteExistente_).
+function mismoClienteCambio_(filaCambio, rfc, sucursal, razon) {
+  if (String(filaCambio[CC_.RFC]).toUpperCase().trim() !== rfc) return false;
+  if (!mismaSucursal_(filaCambio[CC_.SUCURSAL], sucursal)) return false;
+  return rfc !== 'SIN_RFC' || normalizarValorCliente_(filaCambio[CC_.RAZON]) === normalizarValorCliente_(razon);
 }
 
 // filaIdx es 0-based sobre getDataRange() (la fila 0 son los encabezados).
@@ -1338,13 +1351,15 @@ function actualizarPerfilVigente_(aplicados, usuario) {
   const grupos = {};
   const orden = [];
   aplicados.forEach(a => {
-    const k = a.rfc + ' | ' + a.sucursal;
+    // La carpeta identifica al cliente aunque dos SIN_RFC compartan sucursal.
+    const k = a.rfc + ' | ' + a.sucursal + ' | ' + (extractDriveFolderId_(a.link_drive) || normalizarValorCliente_(a.razon_vigente));
     if (!grupos[k]) { grupos[k] = []; orden.push(k); }
     grupos[k].push(a);
   });
-  return orden.map(k => {
-    const todos = grupos[k];
+  return orden.map(clave => {
+    const todos = grupos[clave];
     const ultimo = todos[todos.length - 1];
+    const k = (ultimo.rfc === 'SIN_RFC' ? ultimo.razon_vigente + ' · ' : '') + ultimo.rfc + ' | ' + ultimo.sucursal;
     // Si un mismo dato se aprobó dos veces en el lote, vale el último.
     const porCampo = {};
     todos.forEach(a => { if (CELDAS_PERFIL_[a.campo]) porCampo[a.campo] = porCampo[a.campo] ? Object.assign({}, a, { anterior: porCampo[a.campo].anterior }) : a; });

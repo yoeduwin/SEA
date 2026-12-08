@@ -144,3 +144,58 @@ test('la acción en lote exige sesión Google y módulo SEAOT', () => {
   assert.equal(g.run('ACTION_MODULE.resolverCambiosCliente'), 'SEAOT');
   assert.match(g.ctx.resolverCambiosCliente_({ ids: [], decision: 'APROBAR' }, APRUEBA).error, /Solicitud inválida/);
 });
+
+// ── Hallazgos de la revisión de Codex (PR #134): clientes SIN_RFC ────────────
+function dosSinRfc() {
+  const g = crear({ aliases: ['notificaciones@ejecutivambiental.com'] });
+  g.run('registrarAuditoria_ = function () {};');
+  const base = g.sheets.CLIENTES_MAESTRO._data[1];
+  const perfiles = {};
+  const filas = ['TALLER ALFA', 'TALLER BETA'].map((razon, i) => {
+    const carpeta = g.raiz.createFolder('SIN_RFC - ' + razon);
+    const sub = carpeta.createFolder('01_Cliente');
+    perfiles[razon] = { sub, perfil: sub._agregarPerfil('261101_Perfil_' + razon + '_Matriz', { D5: razon, D15: 'Giro ' + razon }, new Date('2026-11-01')) };
+    const f = base.slice(); Object.assign(f, { 0: '0' + (i + 2) + '/11/2026', 1: razon, 2: 'Matriz', 3: 'SIN_RFC', 8: 'x' + i + '@demo.com', 20: carpeta.getUrl() });
+    return f;
+  });
+  g.sheets.CLIENTES_MAESTRO._data.push(...filas);
+  const huella = razon => g.ctx.huellaFilaCliente_(g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === razon).map(v => String(v)));
+  const pedir = (razon, cambios) => g.ctx.solicitarModificacionCliente_({ huella: huella(razon), motivo: MOTIVO, cambios }, PIDE);
+  const pend = () => g.sheets.CAMBIOS_PENDIENTES._data.slice(1).filter(f => f[11] === 'PENDIENTE');
+  return { g, perfiles, pedir, pend };
+}
+
+test('SIN_RFC: dos empresas con la misma sucursal no se mezclan en un perfil', () => {
+  const { g, perfiles, pedir, pend } = dosSinRfc();
+  pedir('TALLER ALFA', { giro: 'Herrería' });
+  pedir('TALLER BETA', { correo_informe: 'beta@demo.com' });
+  const r = g.ctx.resolverCambiosCliente_({ ids: pend().map(f => f[0]), decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.resueltos, 2);
+  assert.equal(r.perfil.length, 2, 'un perfil por empresa');
+  const alfa = perfiles['TALLER ALFA'].sub._files.find(f => !f.getName().startsWith('[OBSOLETO]'));
+  const beta = perfiles['TALLER BETA'].sub._files.find(f => !f.getName().startsWith('[OBSOLETO]'));
+  assert.equal(alfa._valores.D15, 'Herrería');
+  assert.equal(alfa._valores.D30, undefined);
+  assert.equal(beta._valores.D30, 'beta@demo.com');
+  assert.equal(beta._valores.D15, 'Giro TALLER BETA');
+});
+
+test('SIN_RFC: cambiar la razón social junto con otro dato aplica todo el lote', () => {
+  const { g, pedir, pend } = dosSinRfc();
+  pedir('TALLER ALFA', { razon_social: 'TALLER ALFA NUEVO', giro: 'Herrería' });
+  const r = g.ctx.resolverCambiosCliente_({ ids: pend().map(f => f[0]), decision: 'APROBAR' }, APRUEBA);
+  assert.equal(r.errores.length, 0, r.errores.join(" "));
+  assert.equal(r.resueltos, 2);
+  const fila = g.sheets.CLIENTES_MAESTRO._data.find(f => f[1] === 'TALLER ALFA NUEVO');
+  assert.equal(fila[9], 'Herrería');
+});
+
+test('SIN_RFC: aprobar un dato no deja obsoleto el mismo dato de otra empresa', () => {
+  const { g, pedir, pend } = dosSinRfc();
+  pedir('TALLER ALFA', { giro: 'Herrería' });
+  pedir('TALLER BETA', { giro: 'Carpintería' });
+  const [a, b] = pend().map(f => f[0]);
+  assert.equal(g.ctx.resolverCambioPendiente_({ id: a, decision: 'APROBAR' }, APRUEBA).success, true);
+  assert.equal(pend().length, 1, 'el de la otra empresa sigue pendiente');
+  assert.equal(g.ctx.resolverCambioPendiente_({ id: b, decision: 'APROBAR' }, APRUEBA).success, true);
+});

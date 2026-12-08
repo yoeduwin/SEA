@@ -688,7 +688,8 @@
 
     // Varios cambios del mismo cliente: aprobarlos juntos genera un solo Perfil de datos nuevo.
     const grupos = {};
-    r.cambios.forEach(c => { const k = c.rfc + ' | ' + c.sucursal; (grupos[k] = grupos[k] || []).push(c); });
+    // SIN_RFC es compartido: la razón social distingue a cada cliente.
+    r.cambios.forEach(c => { const k = c.rfc + ' | ' + c.sucursal + (String(c.rfc).toUpperCase() === 'SIN_RFC' ? ' | ' + String(c.razon_social).trim().toUpperCase() : ''); (grupos[k] = grupos[k] || []).push(c); });
     Object.keys(grupos).filter(k => grupos[k].length > 1).forEach(k => {
       const g = grupos[k];
       const barra = document.createElement('div');
